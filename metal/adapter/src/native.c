@@ -7,24 +7,43 @@
 // MTLCompiler 3802 links GPUCompiler.framework/Versions/3802 (OCLP's HD 4000 and Haswell libMTLIntelCompilerPlugin,
 // read from the plugin file's load commands, nothing loaded) and keeps the 3802 route; any other plugin (12.5's IGC
 // plugin for Broadwell and Skylake, AMDShared) gets a service of 27's own compiler, which then takes that service's
-// requests, plugin-bound and plugin-less, unchanged (27's AIR as it is). A plugin file that cannot be read, or 27's
-// own compiler missing, keeps the 3802 route. Plugin-less requests a service sends before it names its plugin (a
-// library from source) take the 3802 route's 31001. Where OCLP's 3802 compiler is not installed (a 12.5 Intel/AMD
-// pack), MTLCodeGenServiceCreate makes a service of 27's own compiler at once, and every request goes there.
+// requests, plugin-bound and plugin-less, unchanged (27's AIR as it is). A plugin file that cannot be read keeps the
+// 3802 route (whose SetPluginPath then answers for it); a plugin for 27's own compiler when that compiler cannot be
+// loaded fails SetPluginPath and the service's requests (never sent to another compiler). Plugin-less requests a
+// service sends before it names its plugin (a library from source) take the 3802 route's 31001. Where OCLP's 3802
+// compiler is not installed (a 12.5 Intel/AMD pack), MTLCodeGenServiceCreate makes a service of 27's own compiler at
+// once, and every request goes there. Native requests are not serialized by the stand-in (27's Metal calls 27's own
+// compiler as it does without it).
 //   HAO_MTLCOMPILER_NATIVE   27's own MTLCompiler (default NATIVE_PATH for the stand-in's own version)
 //   HAO_STANDIN_NATIVE=0     every service keeps the 3802 route (A/B)
 #define NATIVE_PATH "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/%s/Libraries/MTLCompilerOS.dylib"
 
+#include <Block.h>
 #include <libkern/OSByteOrder.h>
 #include <mach-o/fat.h>
 typedef void *(*create_t1)(void *);
-static pthread_mutex_t gNative = PTHREAD_MUTEX_INITIALIZER;  // the table, loading, and one compile at a time
+// 27's own compiler: loaded once (gNativeOnce); its four entry points, all or none
+static pthread_once_t gNativeOnce = PTHREAD_ONCE_INIT;
 static void *gNativeH;
+static struct { create_t1 create; void (*destroy)(void *); setpath_t setpath; build_t build; } gNF;
 static int gNativeSeq;
-// h: the handle 27's Metal holds (a 3802 service, or a native one when own); n: its native service; name: a copy of
-// the process name 27's Metal gave MTLCodeGenServiceCreate (a std::string), for a native service made later
-#define NSVC 64
-static struct nsvc { void *h, *n; int own; void *name; } gNS[NSVC];
+
+// The services the stand-in knows (a list: no capacity). gNative guards the list and the requests in flight, and is
+// held only to find, add, mark or unlink an entry: never across a call into a compiler or a reply handler.
+// Every call that uses an entry's native service holds a reference (refs); Destroy retires the entry (no longer found
+// by its handle) and the native service is destroyed when the last reference goes, after the work in flight.
+//   h: the handle 27's Metal holds (a 3802 service, or the native service itself when own); n: its native service;
+//   name: a copy of the process name 27's Metal gave MTLCodeGenServiceCreate (a std::string), for a native service
+//   made later; refused: its plugin is for 27's own compiler, which could not take it: its requests fail (no other
+//   compiler gets them)
+static pthread_mutex_t gNative = PTHREAD_MUTEX_INITIALIZER;
+struct nsvc { struct nsvc *next; void *h, *n, *name; int own, refused, refs, retired; };
+static struct nsvc *gNS;
+// a native request in flight: its first reply goes to 27's handler, any other is dropped; it holds its service until
+// the compiler returned and replied
+struct nreq { struct nreq *next; uint64_t id; struct nsvc *e; reply_t cb; int refs, delivered; unsigned st; };
+static struct nreq *gNR;
+static uint64_t gNRId;
 
 static int native_off(void) { const char *v = getenv("HAO_STANDIN_NATIVE"); return v && !strcmp(v, "0"); }
 
@@ -34,18 +53,20 @@ static const char *native_version(void) {
   if (dladdr((void *)native_version, &i) && i.dli_fname && strstr(i.dli_fname, "/Versions/32024/")) return "32024";
   return "32023";
 }
-static void *native_sym(const char *s) {
-  if (!gNativeH) {
-    char def[256]; snprintf(def, sizeof def, NATIVE_PATH, native_version());
-    const char *p = env("HAO_MTLCOMPILER_NATIVE", def);
-    gNativeH = dlopen(p, RTLD_NOW | RTLD_LOCAL);
-    if (!gNativeH) { const char *e = dlerror(); note("27's own MTLCompiler %s not loaded: %s", p, e ? e : "-"); return NULL; }
-    say("[standin] 27's own MTLCompiler %s\n", p);
-  }
-  void *f = dlsym(gNativeH, s);
-  if (!f) note("27's own MTLCompiler has no %s", s);
-  return f;
+static void native_load_once(void) {
+  char def[256]; snprintf(def, sizeof def, NATIVE_PATH, native_version());
+  const char *p = env("HAO_MTLCOMPILER_NATIVE", def);
+  void *h = dlopen(p, RTLD_NOW | RTLD_LOCAL);
+  if (!h) { const char *e = dlerror(); note("27's own MTLCompiler %s not loaded: %s", p, e ? e : "-"); return; }
+  static const char *const names[] = {"MTLCodeGenServiceCreate", "MTLCodeGenServiceDestroy",
+                                      "MTLCodeGenServiceSetPluginPath", "MTLCodeGenServiceBuildRequest"};
+  void *f[4];
+  for (int k = 0; k < 4; k++) if (!(f[k] = dlsym(h, names[k]))) { note("27's own MTLCompiler has no %s", names[k]); return; }
+  gNF.create = (create_t1)f[0]; gNF.destroy = (void (*)(void *))f[1]; gNF.setpath = (setpath_t)f[2]; gNF.build = (build_t)f[3];
+  gNativeH = h;
+  say("[standin] 27's own MTLCompiler %s\n", p);
 }
+static int native_load(void) { pthread_once(&gNativeOnce, native_load_once); return gNativeH != NULL; }
 
 // 1 when the plugin file at PATH links GPUCompiler 3802 (an x86_64 Mach-O, thin or fat, read from its load commands);
 // 0 when it does not; -1 when it cannot be read
@@ -79,14 +100,41 @@ static int plugin_links_3802(const char *path) {
   return r;
 }
 
-static struct nsvc *native_of(void *h) {
-  for (int k = 0; k < NSVC; k++) if (gNS[k].h == h && h) return &gNS[k];
-  return NULL;
+// The live entry of H with a reference taken (release it), or NULL
+static struct nsvc *native_acquire(void *h) {
+  pthread_mutex_lock(&gNative);
+  struct nsvc *e = gNS;
+  while (e && (e->h != h || e->retired || !h)) e = e->next;
+  if (e) e->refs++;
+  pthread_mutex_unlock(&gNative);
+  return e;
 }
-static struct nsvc *native_slot(void *h) {
-  struct nsvc *e = native_of(h);
-  for (int k = 0; !e && k < NSVC; k++) if (!gNS[k].h) e = &gNS[k];
-  if (e) e->h = h;
+static void native_free(struct nsvc *e) {  // unlinked, no reference left: its native service and name go
+  static void (*dtor)(void *);
+  if (e->n) gNF.destroy(e->n);
+  if (e->name) {
+    if (!dtor) dtor = (void (*)(void *))dlsym(RTLD_DEFAULT, "_ZNSt3__112basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEED1Ev");
+    if (dtor) { dtor(e->name); free(e->name); }   // without libc++'s destructor the copy is left
+  }
+  free(e);
+}
+static void native_unlink(struct nsvc *e) {  // gNative held
+  for (struct nsvc **p = &gNS; *p; p = &(*p)->next) if (*p == e) { *p = e->next; return; }
+}
+static void native_release(struct nsvc *e) {
+  pthread_mutex_lock(&gNative);
+  int last = --e->refs == 0 && e->retired;
+  if (last) native_unlink(e);
+  pthread_mutex_unlock(&gNative);
+  if (last) native_free(e);
+}
+static struct nsvc *native_add(void *h, void *n, void *name, int own) {
+  struct nsvc *e = calloc(1, sizeof *e);
+  if (!e) fatal("no memory for the compiler service table");
+  e->h = h; e->n = n; e->name = name; e->own = own;
+  pthread_mutex_lock(&gNative);
+  e->next = gNS; gNS = e;
+  pthread_mutex_unlock(&gNative);
   return e;
 }
 
@@ -101,83 +149,140 @@ static void *name_copy(const void *name) {
 // MTLCodeGenServiceCreate of the 3802 route: the process name, for a native service its plugin may ask for
 static void native_remember(void *h, const void *processName) {
   if (native_off() || !h) return;
-  pthread_mutex_lock(&gNative);
-  struct nsvc *e = native_slot(h);
-  if (e && !e->name) e->name = name_copy(processName);
-  pthread_mutex_unlock(&gNative);
+  native_add(h, NULL, name_copy(processName), 0);
 }
 // MTLCodeGenServiceCreate: a native service when OCLP's 3802 compiler is not there (NULL: the 3802 route as before)
 static void *native_create(void *processName) {
   struct stat st;
   if (native_off() || !stat(env("HAO_MTLCOMPILER_3802", P3802), &st)) return NULL;
-  pthread_mutex_lock(&gNative);
-  create_t1 c = (create_t1)native_sym("MTLCodeGenServiceCreate");
-  void *n = c ? c(processName) : NULL;
-  struct nsvc *e = n ? native_slot(n) : NULL;
-  if (e) { e->n = n; e->own = 1; }
-  pthread_mutex_unlock(&gNative);
+  void *n = native_load() ? gNF.create(processName) : NULL;
   say("[standin] no 3802 compiler: 27's own service %p\n", n);
   if (!n) fatal("no 3802 compiler and 27's own MTLCompiler not usable");
+  native_add(n, n, NULL, 1);
   return n;
 }
 
 // MTLCodeGenServiceSetPluginPath: 1 and *R when the service compiles natively (its plugin is not a 3802 one, or the
-// service is native), 0 for the 3802 route (also when 27's own compiler cannot be loaded: the 3802 route then answers
-// as it did before this route existed)
+// service is native), 0 for the 3802 route. A plugin for 27's own compiler that it cannot take (the compiler not
+// loaded, or no service made) gets *R = -1, and the service's requests fail: they never go to another compiler.
 static int native_set_plugin(void *h, const char *p, const void *td, size_t tds, int *r) {
   if (native_off()) return 0;
+  int links = p ? plugin_links_3802(p) : -1;
+  struct nsvc *e = native_acquire(h);
+  int own = e && e->own;
+  if (!own && links != 0) { if (e) native_release(e); return 0; }
+  if (!e) { e = native_add(h, NULL, NULL, 0); pthread_mutex_lock(&gNative); e->refs++; pthread_mutex_unlock(&gNative); }
   pthread_mutex_lock(&gNative);
-  struct nsvc *e = native_of(h);
-  int links = p ? plugin_links_3802(p) : -1, own = e && e->own;
-  if (!own && links != 0) { pthread_mutex_unlock(&gNative); return 0; }
-  if (!own && e && !e->n) {
-    create_t1 c = (create_t1)native_sym("MTLCodeGenServiceCreate");
-    e->n = c ? c(e->name) : NULL;
-  }
-  if (!e || !e->n) {
+  int make = !e->n && !e->refused;
+  pthread_mutex_unlock(&gNative);
+  if (make) {
+    void *n = native_load() ? gNF.create(e->name) : NULL;
+    pthread_mutex_lock(&gNative);
+    if (!e->n && n) { e->n = n; n = NULL; }
+    else if (!e->n) e->refused = 1;
     pthread_mutex_unlock(&gNative);
-    note("plugin %s (no GPUCompiler 3802 link): 27's own compiler not available, the 3802 route keeps it", p);
-    return 0;
+    if (n) gNF.destroy(n);  // another SetPluginPath of this service made one first
   }
-  setpath_t f = (setpath_t)native_sym("MTLCodeGenServiceSetPluginPath");
-  *r = f ? f(e->n, p, td, tds) : -1;
+  pthread_mutex_lock(&gNative);
   void *n = e->n;
   pthread_mutex_unlock(&gNative);
+  if (!n) {
+    native_release(e);
+    note("plugin %s (no GPUCompiler 3802 link): 27's own compiler not available; SetPluginPath fails and the "
+         "service's requests fail", p);
+    *r = -1;
+    return 1;
+  }
+  *r = gNF.setpath(n, p, td, tds);
+  native_release(e);
   if (own && links == 1) note("plugin %s is built for MTLCompiler 3802, which is not installed: 27's own compiler gets it, "
                               "SetPluginPath -> %d", p, *r);
   else note("plugin %s (no GPUCompiler 3802 link): 27's own compiler, service %p -> %p, SetPluginPath -> %d", p, h, n, *r);
   return 1;
 }
 
-// MTLCodeGenServiceBuildRequest: 1 when the service compiles natively (the request went to 27's own compiler)
-static int native_build(void *h, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb) {
+static struct nreq *native_req(uint64_t id) {  // gNative held
+  struct nreq *q = gNR;
+  while (q && q->id != id) q = q->next;
+  return q;
+}
+static void native_req_free(void *v) {
+  struct nreq *q = v;
+  native_release(q->e);
+  _Block_release(q->cb);
+  free(q);
+}
+// The last put frees the request and releases its service: from inside a reply (the compiler replied after its
+// BuildRequest returned) on another thread, so a service destroyed meanwhile goes after the compiler's reply call
+static void native_req_put(struct nreq *q, int in_reply) {
   pthread_mutex_lock(&gNative);
-  struct nsvc *e = native_of(h);
-  void *n = e ? e->n : NULL;
-  build_t f = n ? (build_t)native_sym("MTLCodeGenServiceBuildRequest") : NULL;
-  if (!f) { pthread_mutex_unlock(&gNative); return 0; }
+  int last = --q->refs == 0;
+  if (last) for (struct nreq **p = &gNR; *p; p = &(*p)->next) if (*p == q) { *p = q->next; break; }
+  pthread_mutex_unlock(&gNative);
+  if (!last) return;
+  if (in_reply) dispatch_async_f(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), q, native_req_free);
+  else native_req_free(q);
+}
+// MTLCodeGenServiceBuildRequest: 1 when the service compiles natively (the request went to 27's own compiler, or was
+// refused). Nothing is held while 27's compiler runs or 27's handler is called: the handler may compile again, make or
+// destroy a service, on this thread or another. The handler gets the first reply only; the service stays until the
+// compiler returned and replied (a reply may come after BuildRequest returned).
+static int native_build(void *h, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb) {
+  struct nsvc *e = native_acquire(h);
+  if (!e) return 0;
+  pthread_mutex_lock(&gNative);
+  void *n = e->n; int refused = e->refused;
+  pthread_mutex_unlock(&gNative);
+  if (!n && !refused) { native_release(e); return 0; }  // the 3802 route
   int i = __atomic_add_fetch(&gNativeSeq, 1, __ATOMIC_RELAXED);
+  if (!n) {
+    native_release(e);
+    say("[standin] native #%d type %u: refused (27's own compiler could not take the service's plugin)\n", i, type);
+    cb(1, NULL, 0, "27's own Metal compiler could not take this GPU's compiler plugin");
+    return 1;
+  }
+  struct nreq *q = calloc(1, sizeof *q);
+  if (!q) fatal("no memory for a compile request");
+  q->e = e; q->cb = (reply_t)_Block_copy(cb); q->refs = 2;
+  pthread_mutex_lock(&gNative);
+  uint64_t id = q->id = ++gNRId;
+  q->next = gNR; gNR = q;
+  pthread_mutex_unlock(&gNative);
   say("[standin] native #%d type %u plugin %d size %zu -> 27's own compiler\n", i, type, (int)plugin, sz);
   char tag[40]; snprintf(tag, sizeof tag, "native-req%u", type); dump(tag, i, d, sz);
-  __block unsigned got = ~0u;
-  f(n, plugin, type, d, sz, ^(unsigned st, const void *r, size_t rs, const char *err) {
-    got = st;
+  gNF.build(n, plugin, type, d, sz, ^(unsigned st, const void *r, size_t rs, const char *err) {
+    pthread_mutex_lock(&gNative);
+    struct nreq *x = native_req(id);
+    int first = x && !x->delivered;
+    if (first) { x->delivered = 1; x->st = st; }
+    reply_t to = first ? x->cb : NULL;
+    pthread_mutex_unlock(&gNative);
+    if (!first) { say("[standin] native #%d: a second reply, dropped\n", i); dumplog(i, "native #%d second reply dropped\n", i); return; }
     say("[standin] native #%d reply status %u, %zu B%s%s\n", i, st, rs, err ? ": " : "", err ? err : "");
     char t2[40]; snprintf(t2, sizeof t2, "native-reply%u", type); dump(t2, i, r, rs);
-    cb(st, r, rs, err);
+    to(st, r, rs, err);
+    native_req_put(x, 1);
   });
+  pthread_mutex_lock(&gNative);
+  int got = q->delivered ? (int)q->st : -1;
   pthread_mutex_unlock(&gNative);
-  dumplog(i, "native #%d type=%u plugin=%d status=%d\n", i, type, (int)plugin, got == ~0u ? -1 : (int)got);
+  dumplog(i, "native #%d type=%u plugin=%d status=%d\n", i, type, (int)plugin, got);
+  if (got < 0) say("[standin] native #%d: no reply yet when the compiler returned\n", i);
+  native_req_put(q, 0);
   return 1;
 }
 
-// MTLCodeGenServiceDestroy: the native service goes too; 1 when H was native only (no 3802 service to destroy)
+// MTLCodeGenServiceDestroy: the native service goes too, once no call uses it; 1 when H was native only (no 3802
+// service to destroy)
 static int native_destroy(void *h) {
   pthread_mutex_lock(&gNative);
-  struct nsvc *e = native_of(h);
-  int own = e && e->own;
-  if (e && e->n) { void (*f)(void *) = (void (*)(void *))native_sym("MTLCodeGenServiceDestroy"); if (f) f(e->n); }
-  if (e) memset(e, 0, sizeof *e);   // the name copy is left (a few bytes per service)
+  struct nsvc *e = gNS;
+  while (e && (e->h != h || e->retired || !h)) e = e->next;
+  int own = e && e->own, now = e && !e->refs;
+  if (e) e->retired = 1;
+  if (now) native_unlink(e);
   pthread_mutex_unlock(&gNative);
+  if (now) native_free(e);
+  else if (e) say("[standin] service %p: destroyed when its work in flight is done\n", h);
   return own;
 }

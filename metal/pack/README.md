@@ -7,7 +7,7 @@ every file in it. Two packs:
 - `gpu-hd4000-metal27`: macOS 27's own x86_64 Metal on the Intel HD 4000 (MacBookPro9,2) with OCLP's 11.7.10 driver
   and legacy compilers, in place of OCLP's Metal wrapper and MetalOld;
 - `gpu-skl-metal27` ([gpu-skl-metal27.json](gpu-skl-metal27.json)): the same Metal on Intel Skylake with OCLP's 12.5
-  driver stack, compiling with 27's own MTLCompiler and the 12.5 IGC plugin (Skylake below).
+  driver stack, compiling with the System's own MTLCompiler, untouched, and the 12.5 IGC plugin (Skylake below).
 
 ```sh
 python3.14 -I metal/pack/pack.py build metal/pack/gpu-hd4000-metal27.json NEW_OUT --build 26B131 \
@@ -77,8 +77,8 @@ unchanged) into zero header padding; `bytes` replaces one exact match; both re-s
 ## Skylake (`gpu-skl-metal27`)
 
 ```sh
-python3.14 -I metal/pack/pack.py build metal/pack/gpu-skl-metal27.json NEW_OUT --build 26B131 \
-    --metal27 MAKE_PY_INSTALLED_OUT --input psp=PSP --input native=NATIVE_OUT
+python3.14 -I metal/pack/pack.py build metal/pack/gpu-skl-metal27.json NEW_OUT --build 26C62 \
+    --metal27 MAKE_PY_INSTALLED_OUT --input psp=PSP --input native=NATIVE_OUT [--with standin]
 ```
 
 `PSP` is OCLP's PatcherSupportPkg 2.0.5 (`Universal-Binaries.dmg`, mounted read only); `--metal27` is
@@ -89,13 +89,21 @@ python3.14 -I metal/pack/pack.py build metal/pack/gpu-skl-metal27.json NEW_OUT -
 |---|---|---|
 | OCLP's Skylake file set for macOS 26 and later (`intel_skylake.py`, `monterey_opencl.py`): `AppleIntelSKLGraphics.kext` and `AppleIntelSKLGraphicsFramebuffer.kext` (12.5-23.4), the MTL driver (12.5-25), GL, VA and VAME drivers and `AppleIntelGraphicsShared.bundle` (12.5: the IGC plugin, `libigc`) | PSP | `System/Library/Extensions` |
 | OpenCL 12.5 (IGIL, `libCLVMIGCPlugin`, `libCLVMIGILPlugin`, kernels and runtimes) | PSP 12.5 | `OpenCL.framework/Versions/A/{Libraries,Resources}` |
-| 27's own Metal with the shim re-exported, the shim, the compiler stand-ins (32023, 32024) | `make.py installed --psp` | as for the HD 4000 |
-| 27's own MTLCompiler 32023 and 32024 | `native.py build` | `MTLCompiler.framework/Versions/3202x/Libraries/MTLCompilerOS.dylib` |
+| 27's own Metal with the shim re-exported, the shim | `make.py installed --psp` | as for the HD 4000 |
 | the MTL driver's `impostor.dylib`: an IOKit re-export in place of OCLP's | `native.py build` | the driver bundle |
+| `--with standin` only: the compiler stand-ins (32023, 32024) | `make.py installed --psp` | `MTLCompiler.framework/Versions/3202x/MTLCompiler` |
+| `--with standin` only: 27's own MTLCompiler 32023 and 32024 | `native.py build` | `MTLCompiler.framework/Versions/3202x/Libraries/MTLCompilerOS.dylib` |
+
+By default the System's own `MTLCompiler.framework` is left as Apple ships it: 27's Metal and 27's
+`MTLCompilerService` load Apple's compiler, which takes the 12.5 IGC plugin through its classic interface. The device
+side (the shim's ABI adapter and selectors, the impostor's IOKit re-export) is the same in both variants. On the host
+replay the two give the same results (metal/adapter README, "Skylake: the stand-in against 27's own MTLCompiler":
+26 cases, 26C62 and 26B131, 32023 and 32024). `--with standin` installs the stand-in, which hands every request to
+27's own compiler at its own path (the native route), for a build where Apple's compiler needs adapting.
 
 Not in it: OCLP's legacy compilers (3802, 31001), the Intel AIR runtime and its helpers, the repaired libraries and
 the reply seed (all for the 3802 route), OCLP's Metal wrapper and MetalOld. The pack check of the Intel runtime
-applies only to a pack with OCLP's 3802.
+applies only to a pack with OCLP's 3802. A `--with` name the spec has no entry for is refused.
 
 ## Status
 
@@ -111,8 +119,10 @@ the previous artifact's bytes).
 |---|---|---|
 | 27.2.1 (26B131) | `gpu-hd4000-metal27`: 227 files (OCLP 186, two of them edited; repaired libraries 28, hello 1, `make.py installed` 4, runtime and repaired iCBE 2, argbuf 2, compat, IGIL filter, framebuffer, planes); Metal `42a1e514…`, shim `7c5423b6…`, stand-ins 32023 `afaffb4d…`, 32024 `ca2db738…` (source stamp `6afa3ecc…`); runtime `589bbbfc…`; argbuf wrapper `ac807bdf…` (input `argbuf`: `artifacts/metal-argbuf-26B131-20261216-9c8facef`); the reply seed is left out (made by another stand-in, source stamp `a1d7040a…`) | `pack.py check` 0 mismatches; runtime 5,608 blocks, 1,251 helpers; manifest `373e8719…`; census through 26B131's own Metal27: 25,059 pipelines, 2,897 failing, 0 process ends ([census27](../shaders/census27/README.md)) |
 | 27.3 (26C62) | `gpu-hd4000-metal27`: 227 files, the same sources, 2 edits; Metal `f046b091…`, the same shim, stand-ins and runtime; no reply seed for 26C62 | `pack.py check` 0 mismatches; runtime 5,608 blocks, 1,251 helpers; manifest `dc39d41f…`; census: 25,083 pipelines, 2,897 failing, 0 process ends |
-| 27.2.1 (26B131) | `gpu-skl-metal27`: 115 files (PSP 108, `make.py installed --psp` 4, `native.py` 3), 0 edits; Metal `42a1e514…`, shim `992abf50…`, `MTLCompilerOS.dylib` 32023 `dc35d7f2…`, 32024 `4dd0d9cd…` | `pack.py check` 0 mismatches; manifest `61188b4a…` |
-| 27.3 (26C62) | `gpu-skl-metal27`: 115 files; Metal `f046b091…`, `MTLCompilerOS.dylib` 32023 `8f7887bf…`, 32024 `7546398a…` | `pack.py check` 0 mismatches; manifest `63b994dc…` |
+| 27.3 (26C62) | `gpu-skl-metal27`: 111 files (PSP 108, `make.py installed --psp` 2, `native.py` 1), 0 edits; Metal `f046b091…`, shim `992abf50…`, impostor `09d69efd…`; the System's MTLCompiler untouched (inputs built at `metal/metal27-native`) | `pack.py check` 0 mismatches; manifest `678e19eb…` |
+| 27.3 (26C62) | `gpu-skl-metal27 --with standin`: 115 files; stand-ins 32023 `6302d4d5…`, 32024 `c70f784b…`, `MTLCompilerOS.dylib` 32023 `8f7887bf…`, 32024 `7546398a…` | `pack.py check` 0 mismatches; manifest `6b72e2b8…` |
+| 27.2.1 (26B131) | `gpu-skl-metal27`: 111 files; Metal `42a1e514…`, shim `992abf50…`, impostor `09d69efd…` | `pack.py check` 0 mismatches; manifest `9dd5f636…` |
+| 27.2.1 (26B131) | `gpu-skl-metal27 --with standin`: 115 files; the same stand-ins, `MTLCompilerOS.dylib` 32023 `dc35d7f2…`, 32024 `4dd0d9cd…` | `pack.py check` 0 mismatches; manifest `bfe761d1…` |
 
 Laptop proof needed: a first boot with the pack applied to a clean System (no `gpu-hd4000`), with 27's own
 compiler-service sandbox. `gpu-skl-metal27` needs a Skylake Mac (MacBookPro13,x, MacBook9,1, iMac17,1): nothing of
@@ -139,5 +149,7 @@ offered for an Intel Skylake GPU (PCI 8086: 0x1902, 0x1912, 0x1916, 0x1917, 0x19
 0x193B: OCLP's `skylake_ids`), opt-in; the
 kernel-collection rebuild for `AppleIntelSKLGraphics.kext` and `AppleIntelSKLGraphicsFramebuffer.kext`; applied to a
 System with no other GPU pack (the copy cannot remove another pack's `AppleIntelGraphicsShared.bundle` files, OCLP's
-compilers or impostor). Not for a MacBookPro13,3 or another Skylake Mac with a Polaris GPU, where OCLP installs its
+compilers or impostor). The default variant needs 27's own `MTLCompiler.framework/Versions/3202x/MTLCompiler` on the
+System as Apple ships it: going from `--with standin` back to the default means restoring Apple's two files (the copy
+cannot), and the standin variant is a separate pack build (its manifest records `options`). Not for a MacBookPro13,3 or another Skylake Mac with a Polaris GPU, where OCLP installs its
 12.5-GCN-SKL-25 MTL drivers and AMD's stack: no pack covers that pair yet.

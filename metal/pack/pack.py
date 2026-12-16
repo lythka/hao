@@ -273,6 +273,9 @@ def build(args):
             raise Refused(f'--system is {sb}, not {bld}')
     if bld not in spec['builds']:
         raise Refused(f'{spec["pack"]} has no pins for {bld} (builds: {", ".join(spec["builds"])})')
+    unknown = set(args.with_ or []) - {e['option'] for e in spec['files'] if 'option' in e}
+    if unknown:
+        raise Refused(f'{spec["pack"]} has no option {", ".join(sorted(unknown))}')
     roots, omitted = resolve_inputs(spec, args, bld)
     check_metal27(spec, roots, bld)
     check_repairs(spec, roots, bld, args.system)

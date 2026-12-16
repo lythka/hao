@@ -601,7 +601,8 @@ void MTLCodeGenServiceBuildRequest(void *s, unsigned plugin, unsigned type, cons
 @unittest.skipUnless(have_clang(), 'needs Xcode')
 class Native(Harness):
     """src/native.c: a service whose plugin does not link GPUCompiler 3802 compiles with 27's own MTLCompiler (a fake
-    here), its requests unchanged; a 3802 plugin keeps the 3802 route; without OCLP's 3802 every request is native."""
+    here), its requests unchanged; a 3802 plugin keeps the 3802 route; without OCLP's 3802 every request is native.
+    The service lifecycle (locking, destruction, one reply) is in test_native.py."""
 
     @classmethod
     def setUpClass(cls):
@@ -660,10 +661,10 @@ class Native(Harness):
         rc, rep, err, sent = self.send(1, self.module_request(), plugin='/nonexistent/plugin.dylib')
         self.assertEqual((rc, sent), (0, ['001-7.req', '002-1.req']), err)
 
-    def test_without_27s_own_compiler_the_3802_route_answers(self):
+    def test_without_27s_own_compiler_the_request_fails_and_3802_gets_nothing(self):
         rc, rep, err, sent = self.send(1, self.module_request(), plugin=self.pigc, HAO_MTLCOMPILER_NATIVE='/nonexistent/os')
-        self.assertEqual((rc, sent), (0, ['001-7.req', '002-1.req']), err)
-        self.assertIn("27's own compiler not available, the 3802 route keeps it", err)
+        self.assertEqual((rc, sent), (1, []), err)
+        self.assertIn("27's own compiler not available; SetPluginPath fails", err)
 
     def test_ab_switch_keeps_every_service_on_the_3802_route(self):
         rc, rep, err, sent = self.send(1, self.module_request(), plugin=self.pigc, HAO_STANDIN_NATIVE='0')
