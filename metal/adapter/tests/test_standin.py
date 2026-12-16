@@ -458,6 +458,17 @@ class Routing(Harness):
                 got, _ = self.options(f'{o} -fpreserve-invariance -O2')
                 self.assertEqual(got, (want + ' ' if want else '') + '-fpreserve-invariance -O2')
 
+    def test_lossy_drops_are_named(self):
+        """A dropped option whose request the compile no longer honours is named in the unified log (note()); the
+        others are not."""
+        for o in ('-fmetal-math-fp32-functions=precise', '-fmetal-enable-logging', '-fmetal-rtz-fp-conversion'):
+            with self.subTest(o):
+                got, err = self.options(f'-fmetal-math-mode=fast {o} -O2')
+                self.assertEqual(got, '-ffast-math -O2')
+                self.assertIn(f'option {o} dropped: ', err)
+        _, err = self.options('-fmetal-math-fp32-functions=fast -fimplicit-invariant-position -fpreserve-invariance')
+        self.assertNotIn('dropped: ', err)
+
     def test_options_31001_does_not_know_are_dropped(self):
         got, err = self.options('-gaming-tier -O2 -gv-emulation -fmetal-something-new=1 -Os')
         self.assertEqual(got, '-O2 -Os')

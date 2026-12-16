@@ -832,15 +832,17 @@ static int downgrade(int i, const void *d, size_t sz, uint8_t **mod, uint32_t *m
 //      -working-directory "DIR", -include FILE) are not options.
 static void mkdirs(const char *dir, mode_t mode);
 #include "options31001.inc"
-static const struct { const char *from, *to; } kOpt27[] = {
-  {"-fmetal-math-mode=fast", "-ffast-math"},             // MetalOld: fastMathEnabled YES
-  {"-fmetal-math-mode=relaxed", "-frelaxed-math"},       // MetalOld's relaxed math
-  {"-fmetal-math-mode=safe", "-fno-fast-math"},          // MetalOld: fastMathEnabled NO
-  {"-fmetal-math-fp32-functions=fast", ""},              // 13.x: the functions follow the math mode
-  {"-fmetal-math-fp32-functions=precise", ""},           // no 13.x spelling; precise:: functions stay precise
-  {"-fimplicit-invariant-position", ""},                 // 27 sends it with -fpreserve-invariance, which 31001 knows
-  {"-fmetal-enable-logging", ""},                        // enableLogging: no shader logging in 13.x (MSL 3.2)
-  {"-fmetal-rtz-fp-conversion", ""},                     // RTZ float conversion: no 13.x spelling
+// LOST: what the compile no longer does as asked when the option is dropped; such a drop is named in the unified log
+static const struct { const char *from, *to, *lost; } kOpt27[] = {
+  {"-fmetal-math-mode=fast", "-ffast-math", NULL},       // MetalOld: fastMathEnabled YES
+  {"-fmetal-math-mode=relaxed", "-frelaxed-math", NULL}, // MetalOld's relaxed math
+  {"-fmetal-math-mode=safe", "-fno-fast-math", NULL},    // MetalOld: fastMathEnabled NO
+  {"-fmetal-math-fp32-functions=fast", "", NULL},        // 13.x: the functions follow the math mode
+  {"-fmetal-math-fp32-functions=precise", "",            // no 13.x spelling; precise:: functions stay precise
+   "fp32 math functions follow the math mode (13.x has no spelling for precise ones)"},
+  {"-fimplicit-invariant-position", "", NULL},           // 27 sends it with -fpreserve-invariance, which 31001 knows
+  {"-fmetal-enable-logging", "", "no shader logging (13.x has none)"},   // enableLogging (MSL 3.2)
+  {"-fmetal-rtz-fp-conversion", "", "float conversions round as 13.x does (no spelling for round to zero)"},
 };
 static int opt_cmp(const char *t, size_t n, const char *name) {
   int c = strncmp(t, name, n);
@@ -926,16 +928,19 @@ static uint8_t *translate13(int i, const void *d, size_t sz, size_t *osz, int *c
     const char *t = o + at, *to = t; size_t tn = len; char rep[1100];
     if (skip) skip--;
     else if (t[0] == '-') {
-      int args = 0, hit = 0;
+      int args = 0, hit = 0, noted = 0;
       for (size_t k = 0; k < sizeof kOpt27 / sizeof kOpt27[0] && !hit; k++)
-        if (!opt_cmp(t, len, kOpt27[k].from)) { to = kOpt27[k].to; tn = strlen(to); hit = 1; }
+        if (!opt_cmp(t, len, kOpt27[k].from)) {
+          to = kOpt27[k].to; tn = strlen(to); hit = 1;
+          if (kOpt27[k].lost) { note("#%d option %s dropped: %s", i, kOpt27[k].from, kOpt27[k].lost); noted = 1; }
+        }
       if (!hit && std_above_30(t, len, std_from, 24)) {
         snprintf(rep, sizeof rep, "-std=metal3.0"); to = rep; tn = strlen(rep); hit = 1; }
       if (!hit && dir && len > sizeof mc && !memcmp(t, mc, sizeof mc - 1) && t[len - 1] == '"' && strlen(dir) < 1000) {
         snprintf(rep, sizeof rep, "%s%s\"", mc, dir); to = rep; tn = strlen(rep); hit = 1;
         say("[standin] #%d module cache %.*s -> %s\n", i, (int)(len - sizeof mc), t + sizeof mc - 1, dir);
       }
-      if (hit && !tn) say("[standin] #%d option %.*s dropped\n", i, (int)len, t);
+      if (hit && !tn && !noted) say("[standin] #%d option %.*s dropped\n", i, (int)len, t);
       else if (hit) say("[standin] #%d option %.*s -> '%.*s'\n", i, (int)len, t, (int)tn, to);
       if (tn && !opt31001_known(to, tn, &args)) {
         note("#%d option %.*s is not one of 31001's options: dropped", i, (int)tn, to);
