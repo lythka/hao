@@ -43,6 +43,13 @@ def kernels(src):
     return re.findall(r'^(?:\[\[[^\]]*\]\] )?kernel void (\w+)\(', src.read_text(), re.M)
 
 
+# Reduced modules of the forms that ended the Intel compiler's process in the census (airpass.c, end of file)
+CRASH_PROBES = ('crash_atomics', 'crash_null', 'crash_unaligned', 'crash_offsets', 'crash_shift64', 'crash_refused',
+                'crash_kernels')
+CRASH_COUNTS = r'(\d+) float exchange\(s\), (\d+) atomic declaration\(s\) to the legacy form, (\d+) constant null compare\(s\), ' \
+               r'(\d+) unaligned float store\(s\), (\d+) run-time sample offset\(s\), (\d+) 64-bit shift'
+
+
 def split(names):
     """A runtime.igil64.split with one (empty) block per name: count, (name, NUL, offset), blocks."""
     head = struct.pack('<I', len(names)) + b''.join(n.encode() + b'\0' + b'\0\0\0\0' for n in names)
@@ -69,8 +76,10 @@ class AirPass(unittest.TestCase):
                        check=True)
         subprocess.run(['xcrun', 'metal-as', str(HERE / 'air' / 'mtl_load.ll'), '-o', str(cls.tmp / 'mtl_load-27.air')],
                        check=True)
+        subprocess.run(['xcrun', 'metal-as', str(HERE / 'air' / 'crash_cast.ll'), '-o', str(cls.tmp / 'crash_cast-27.air')],
+                       check=True)
         for src in ('inserts', 'raytracing', 'imageblock', 'argbuf_texture', 'argbuf_sample', 'generic', 'generic_device',
-                    'endless', 'endless_plain', 'max_threads'):
+                    'endless', 'endless_plain', 'max_threads', *CRASH_PROBES):
             subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / f'{src}.metal'), '-o', str(cls.tmp / f'{src}-27.air')],
                            check=True)
         for tag, flags in (('27', []), ('safe', ['-fmetal-math-mode=safe'])):
@@ -208,7 +217,8 @@ class AirPass(unittest.TestCase):
         self.assertIn('1 float compare-and-exchange declaration(s)', r.stderr)
         got = self.decls(out)
         self.assertNotIn('air.atomic.global.cmpxchg.weak.f32', got)
-        self.assertEqual(got['air.atomic.global.cmpxchg.weak.i32'], (1, 8, 8))  # i32 (i32*, i32*, i32, ...)
+        # i32 (i32*, i32*, i32, ...), in the legacy form (the memory-flags operand dropped: airc_atomics)
+        self.assertEqual(got['air.atomic.global.cmpxchg.weak.i32'], (1, 7, 8))
         tool = self.tmp / 'cas_gpu'
         subprocess.run(['xcrun', 'clang', '-fobjc-arc', '-O1', '-Wall', '-framework', 'Foundation', '-framework', 'Metal',
                         str(HERE / 'cas_gpu.m'), '-o', str(tool)], check=True)
@@ -327,6 +337,58 @@ class AirPass(unittest.TestCase):
         self.assertEqual(r.returncode, 4, r.stdout + r.stderr)
         self.assertIn('no implementation of mtl.force_not_checked.load.i64.p1', r.stdout)
 
+    def test_crash_forms_become_forms_3802_compiles(self):
+        # (float exchanges, atomic declarations, null compares, unaligned stores, sample offsets, 64-bit shifts and
+        # conversions) translated per probe; crash_kernels has each graphics-only form in a kernel: left alone
+        want = {'crash_atomics': (1, 8, 0, 0, 0, 0), 'crash_null': (0, 0, 2, 0, 0, 0), 'crash_unaligned': (0, 0, 0, 5, 0, 0),
+                'crash_offsets': (0, 0, 0, 0, 3, 0), 'crash_shift64': (0, 0, 0, 0, 0, 10)}
+        for src, counts in want.items():
+            out = self.tmp / f'{src}-27x.air'
+            r = self.run_driver('rewrite', self.tmp / f'{src}-27.air', out)
+            self.assertEqual(r.returncode, 0, (src, r.stderr))
+            self.assertEqual(tuple(map(int, re.search(CRASH_COUNTS, r.stderr).groups())), counts, src)
+        d = self.decls(self.tmp / 'crash_atomics-27x.air')
+        arity = {n: p for n, (_, p, _) in d.items() if n.startswith('air.atomic.')}
+        self.assertNotIn('air.atomic.global.xchg.f32', arity)  # the i32 exchange on the same bits
+        self.assertEqual(arity, {'air.atomic.global.xchg.i32': 5, 'air.atomic.local.store.i32': 5, 'air.atomic.local.xchg.i32': 5,
+                                 'air.atomic.global.load.i32': 4, 'air.atomic.global.cmpxchg.weak.i32': 7,
+                                 'air.atomic.global.add.u.i32': 5, 'air.atomic.global.max.u.i32': 5,
+                                 'air.atomic.global.store.i32': 5})
+        self.assertFalse([n for n in self.decls(self.tmp / 'crash_shift64-27x.air') if re.match(r'air\.convert\.[us]\.v?\d*i64\.f\.', n)])
+        self.assertIn('air.get_width_texture_2d', self.decls(self.tmp / 'crash_offsets-27x.air'))  # the normalized offset
+        self.assertEqual(self.run_driver('rewrite', self.tmp / 'crash_kernels-27.air', self.tmp / 'k.air').returncode, 3)
+
+    def test_crash_forms_without_a_form_are_refused(self):
+        for src, why in (('crash_refused', 'tri_vertex (a pointer loaded from device memory in a vertex or fragment function)'),
+                         ('crash_cast', 'helper (a call through a function cast to another parameter list)')):
+            r = self.run_driver('rewrite', self.tmp / f'{src}-27.air', self.tmp / 'x.air')
+            self.assertEqual(r.returncode, 5, r.stderr)
+            self.assertIn(why, r.stdout)
+
+    def test_crash_form_results_match_27s_own_on_this_gpu(self):
+        # 27's build and the translation of every crash probe with a result, on this Mac's GPU: every output byte equal
+        # (kernels, and tri_vertex + solid_fragment as a render pass; render:nil leaves the null-compared pointers unbound)
+        tool = self.tmp / 'crash_gpu'
+        subprocess.run(['xcrun', 'clang', '-fobjc-arc', '-O1', '-Wall', '-framework', 'Foundation', '-framework', 'Metal',
+                        str(HERE / 'crash_gpu.m'), '-o', str(tool)], check=True)
+        cases = {'crash_atomics': ['xchg_global', 'xchg_local', 'xchg_float', 'mixed'],
+                 'crash_unaligned': ['packed_device', 'packed_threadgroup'],
+                 'crash_offsets': ['offsets_3d', 'offsets_2d', 'offsets_normalized'],
+                 'crash_shift64': ['render'], 'crash_null': ['render', 'render:nil']}
+        for src, names in cases.items():
+            libs = []
+            for air in (self.tmp / f'{src}-27.air', self.tmp / f'{src}-27g.air'):
+                if air.name.endswith('g.air'):
+                    self.assertEqual(self.run_driver('rewrite', self.tmp / f'{src}-27.air', air).returncode, 0)
+                lib = air.with_suffix('.metallib')
+                subprocess.run(['xcrun', 'metallib', str(air), '-o', str(lib)], check=True)
+                libs.append(lib)
+            r = subprocess.run([str(tool), *map(str, libs), *names], capture_output=True, text=True)
+            if r.returncode == 3:
+                self.skipTest('no Metal device')
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            self.assertEqual(r.stdout.count(' 0 of '), len(names), r.stdout)
+
     def test_nothing_to_translate_is_left_alone(self):
         once = self.tmp / 'once.air'
         self.assertEqual(self.run_driver('rewrite', self.tmp / 'reads-27.air', once).returncode, 0)
@@ -385,7 +447,10 @@ class HostReplay(unittest.TestCase):
         hostrt, bundle = os.environ['METAL_ADAPTER_HOSTRT'], Path(os.environ['METAL_ADAPTER_BUNDLE'])
         air, lib = d / f'{src}.air', d / f'{src}.metallib'
         if not lib.exists():
-            subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / f'{src}.metal'), '-o', str(air)], check=True)
+            if (HERE / 'air' / f'{src}.ll').exists():
+                subprocess.run(['xcrun', 'metal-as', str(HERE / 'air' / f'{src}.ll'), '-o', str(air)], check=True)
+            else:
+                subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / f'{src}.metal'), '-o', str(air)], check=True)
             subprocess.run(['xcrun', 'metallib', str(air), '-o', str(lib)], check=True)
         name = '-'.join([kernel, *(e.split('=')[-1] for e in env)])
         r = subprocess.run([str(HERE.parent / 'host-replay.sh'), hostrt, str(bundle), str(d / 'runs'), name, kernel,
@@ -419,6 +484,26 @@ class HostReplay(unittest.TestCase):
             self.assertIn('status=NO-PIPELINE', line, log[-2000:])
             self.assertIn('exit=1 ', line)
             self.assertIn('built this simdgroup_matrix kernel for 16 lanes', line)
+
+    def test_crash_forms_compile_or_are_refused(self):
+        # each reduced form ended the compiler's process before: now a pipeline, or a failed compile with the reason
+        with tempfile.TemporaryDirectory(prefix='airpass-replay-') as d:
+            d, bad = Path(d), []
+            for src, cases in (('crash_atomics', ['xchg_global', 'xchg_local', 'xchg_float', 'mixed']),
+                               ('crash_unaligned', ['packed_device', 'packed_threadgroup']),
+                               ('crash_offsets', ['offsets_3d', 'offsets_2d', 'offsets_normalized']),
+                               ('crash_null', ['render-color']), ('crash_shift64', ['render-color']),
+                               ('crash_kernels', ['null_kernel', 'shift_kernel', 'device_pointer_kernel'])):
+                for case in cases:
+                    line, log = self.replay(d, src, case)
+                    if 'status=COMPILE-OK' not in line:
+                        bad.append((src, line, log[-1500:]))
+            self.assertEqual(bad, [])
+            for src, case, why in (('crash_refused', 'render-color', 'a pointer loaded from device memory'),
+                                   ('crash_cast', 'cast_call', 'a call through a function cast')):
+                line, log = self.replay(d, src, case)
+                self.assertIn('status=NO-PIPELINE', line, log[-2000:])
+                self.assertIn(why, line)
 
     def test_pipeline_maximum_is_the_least_of_driver_kernel_and_descriptor(self):
         with tempfile.TemporaryDirectory(prefix='airpass-replay-') as d:

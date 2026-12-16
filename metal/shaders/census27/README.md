@@ -21,7 +21,12 @@ python3.14 -I -B -m unittest discover -s tests                      # parser, cl
   `iCBE.dylib`: [metallib](../metallib/README.md)
   `runtime-build`, the pack's input `quad`; the stand-in reads the runtime's block names through the replay's `/System`
   redirection, as on the target),
-  and `dl/libhaoMetalCompilerCompat.dylib` (the stand-in binds it into 3802 as on the image). The compilers' own
+  and `dl/libhaoMetalCompilerCompat.dylib` (the stand-in binds it into 3802 as on the image). As the pack installs it,
+  `dl/iCBE.dylib` should be the argument-buffer iCBE wrapper ([argbuf](../../shims/argbuf/README.md), the pack's input
+  `argbuf`) with the repaired iCBE beside it as `dl/iCBE-real.dylib`: its AIR hook rewrites the pointers vertex and
+  fragment functions load from constant memory (argument buffers), on which 3802 ends the process without it (20
+  functions of the 2026-12-15 baselines, VFX, VectorKit, CoreRE, Vista, CommunicationsUI; 26B131 and 26C62 alike,
+  2026-12-16). The baselines here were recorded without the wrapper. The compilers' own
   files at `/System` paths (3802's precompiled headers, `libGPUCompilerImplLazy.dylib`) come from the runtime's `root/`
   through the replay interposer.
 - `--overlay`: a [metallib](../metallib/README.md) output; its copy of a library is used, so the census sees the pack's
@@ -60,7 +65,7 @@ libraries) are not asked for: `newFunctionWithName:` asserts on them on every de
 | `visible-function` | calls a visible function (function pointers): the stand-in refuses them, the device answers `supportsFunctionPointers` NO |
 | `crash-SITE` | the compile ended the process; SITE from the backtrace and the compiler's own message (q2log): `igil-unsupported-function` (IGIL has no definition for a call: detail names it), `igil-max-workgroup-size`, `llvm-fatal`, `intel-plugin`, `31001-read`, `metal-validation`, `other` |
 | `compile-*` | a failed compile with Metal's error (`compile-intrinsic` names the intrinsic: also the stand-in's answer for a call the runtime has no block for) |
-| `refused-*` | the stand-in's own failed compile before 3802: `unreadable-module` (a type 31001 passes through that 32023 and 3802 cannot read: bfloat), `multisample-array`, `matrix-width` (a simdgroup_matrix kernel the Intel compiler built for fewer than 32 lanes; `matrix-elements` in baselines before it: a simdgroup_matrix used through `thread_elements()`), `ray-tracing`, `imageblock` (imageblock data in a fragment function), `argument-buffer-texture-write` (a kernel writes a texture it reads from an argument buffer), `generic-pointer` (the generic address space from device, constant or threadgroup memory), `endless-loop` (a loop that never exits with a branch inside it) |
+| `refused-*` | the stand-in's own failed compile before 3802: `unreadable-module` (a type 31001 passes through that 32023 and 3802 cannot read: bfloat), `multisample-array`, `matrix-width` (a simdgroup_matrix kernel the Intel compiler built for fewer than 32 lanes; `matrix-elements` in baselines before it: a simdgroup_matrix used through `thread_elements()`), `ray-tracing`, `imageblock` (imageblock data in a fragment function), `argument-buffer-texture-write` (a kernel writes a texture it reads from an argument buffer), `generic-pointer` (the generic address space from device, constant or threadgroup memory), `endless-loop` (a loop that never exits with a branch inside it), `function-cast` (a call through a function cast to another parameter list), `device-pointer` (a pointer loaded from device memory in a vertex or fragment function) |
 | `specialize`, `timeout`, `killed` | as named |
 | `agx-driver-resource` | not applicable, not failing: a function of an Apple GPU driver's own resource (`AGXMetal*.bundle/Contents/Resources`) that does not compile. In the x86_64 cache only `AGXCompilerCore` and the `AGXMetal*` images name these files and no image links either; an `AGXMetal*` bundle is the Metal driver of an AGX accelerator, whose kexts have no x86_64 code and match only Apple silicon GPU nodes (`AppleARMIODevice`, `gpu,t8103` …) |
 | `census-no-partner`, `census-vertex-descriptor`, `host-rosetta` | not decided on the host: no linkable vertex stage before the fragment compiled, a stage-in type without a vertex format, Rosetta stopping the x86_64 compiler |
