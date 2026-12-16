@@ -1,0 +1,131 @@
+{
+ "format": 1,
+ "pack": "gpu-skl-metal27",
+ "summary": "Intel Skylake (HD/Iris 5xx) on macOS 27's own x86_64 Metal: OCLP's 12.5 driver stack behind hao's shim, compiling with 27's own MTLCompiler and the 12.5 IGC plugin (the stand-in's native route), OCLP's impostor replaced by an IOKit re-export.",
+ "installer": {
+  "id": "gpu-skl-metal27",
+  "category": "hardware",
+  "conflicts": [
+   "gpu-hd4000",
+   "gpu-hd4000-metal27",
+   "gpu-metal-native"
+  ],
+  "post_install": true,
+  "recovery": false,
+  "default_enabled": false
+ },
+ "builds": [
+  "26B131",
+  "26C62"
+ ],
+ "inputs": {
+  "psp": {
+   "local": "--input psp=DIR",
+   "what": "OCLP's PatcherSupportPkg 2.0.5 (Universal-Binaries.dmg, store inputs/psp-2.0.5, mounted read only): the file set of OCLP's intel_skylake.py and monterey_opencl.py for macOS 26 and later"
+  },
+  "metal27": {
+   "local": "--metal27",
+   "what": "metal/adapter make.py installed OUT --psp, cut from the build's own x86_64 cache",
+   "cache_uuid": {
+    "26B131": "262fa161f25b34f2b18bc7ed4369d620",
+    "26C62": "2faf0e8b21093e8da587e0885e369d8f"
+   },
+   "layout_donors": [
+    "263.8"
+   ],
+   "verify": "build.json: cut from the build's own x86_64 dyld cache (cache_uuid), every file present, the shim with Metal 263.8's descriptor tables"
+  },
+  "native": {
+   "local": "--input native=DIR",
+   "what": "metal/adapter native.py build OUT: 27's own MTLCompiler cut to Versions/3202x/Libraries/MTLCompilerOS.dylib, the 12.5 drivers' IOKit re-export impostors",
+   "cache_uuid": {
+    "26B131": "262fa161f25b34f2b18bc7ed4369d620",
+    "26C62": "2faf0e8b21093e8da587e0885e369d8f"
+   },
+   "verify": "build.json: cut from the build's own x86_64 dyld cache (cache_uuid), every file present"
+  }
+ },
+ "files": [
+  {
+   "to": "System/Library/Extensions/AppleIntelSKLGraphics.kext",
+   "from": "psp:12.5-23.4/System/Library/Extensions/AppleIntelSKLGraphics.kext",
+   "tree": "a2a0f845992fcd4516314d0dbae74d816e6cf71588e64015e34810fe4f317ef4"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelSKLGraphicsFramebuffer.kext",
+   "from": "psp:12.5-23.4/System/Library/Extensions/AppleIntelSKLGraphicsFramebuffer.kext",
+   "tree": "cbe9455137276b3912edd1870243dd4d01fe5e797d1917ef4f6738d726348866"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelSKLGraphicsGLDriver.bundle",
+   "from": "psp:12.5/System/Library/Extensions/AppleIntelSKLGraphicsGLDriver.bundle",
+   "tree": "ea58785a3a5ea4e5b0784f21db8188d926019607737ee6c5c872dfba68469d83"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelSKLGraphicsMTLDriver.bundle",
+   "from": "psp:12.5-25/System/Library/Extensions/AppleIntelSKLGraphicsMTLDriver.bundle",
+   "tree": "c7997561eaaca8cbcc7196258fa10037856362fa52da83bbf6e6cfb827436606"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelSKLGraphicsVADriver.bundle",
+   "from": "psp:12.5/System/Library/Extensions/AppleIntelSKLGraphicsVADriver.bundle",
+   "tree": "5bc475ce4ac0ffd01000e98248bbb05a1154cf26888bb972eb9933104b6428f5"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelSKLGraphicsVAME.bundle",
+   "from": "psp:12.5/System/Library/Extensions/AppleIntelSKLGraphicsVAME.bundle",
+   "tree": "f336c26f76944bb83aaeecca51b1625892db578fec0820f94d75ac7b981fd90e"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelGraphicsShared.bundle",
+   "from": "psp:12.5/System/Library/Extensions/AppleIntelGraphicsShared.bundle",
+   "tree": "1b9edac6e7e6b32954bad01e1aed06332e78f964805ec4e1e5088cf790f78e20"
+  },
+  {
+   "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries",
+   "from": "psp:12.5/System/Library/Frameworks/OpenCL.framework/Versions/A/Libraries",
+   "tree": "aed547195dcb6461fe22a9c2d6bd3a2ca5072dca359b951be1d35340fdcab66a"
+  },
+  {
+   "to": "System/Library/Frameworks/OpenCL.framework/Versions/A/Resources",
+   "from": "psp:12.5/System/Library/Frameworks/OpenCL.framework/Versions/A/Resources",
+   "tree": "53bebb0b824edf3b2d930e2bbabd34bdc09ec87faf192f3f4f140eb9aac1123a"
+  },
+  {
+   "to": "System/Library/Extensions/AppleIntelSKLGraphicsMTLDriver.bundle/Contents/MacOS/impostor.dylib",
+   "from": "native:root/System/Library/Extensions/AppleIntelSKLGraphicsMTLDriver.bundle/Contents/MacOS/impostor.dylib",
+   "verify": "build-record",
+   "why": "OCLP's impostor also swizzles the descriptor getters and supportsFamily: the shim answers, and checks process names; the driver binds only IOKit functions from it"
+  },
+  {
+   "to": "System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+   "from": "metal27:root/System/Library/Frameworks/Metal.framework/Versions/A/Metal",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetal.dylib",
+   "from": "metal27:root/System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetal.dylib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
+   "from": "metal27:root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler",
+   "from": "metal27:root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Libraries/MTLCompilerOS.dylib",
+   "from": "native:root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Libraries/MTLCompilerOS.dylib",
+   "verify": "build-record"
+  },
+  {
+   "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/Libraries/MTLCompilerOS.dylib",
+   "from": "native:root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/Libraries/MTLCompilerOS.dylib",
+   "verify": "build-record"
+  }
+ ]
+}

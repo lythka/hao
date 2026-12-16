@@ -420,6 +420,25 @@ static int run_stitch(id<MTLDevice> dev, NSString *how, char **argv) {
   return result("COMPILE-OK", [NSString stringWithFormat:@"device=\"%@\" via=%@ stitched=%@", dev.name, how, f.name]);
 }
 
+// dynamic-library: a dynamic Metal library (MTLLibraryTypeDynamic) compiled from source, then made a
+// MTLDynamicLibrary for the device (its machine code; 27's compiler asks the plugin for AIRNTEmitDylibImageWithModuleRef)
+static int run_dynamic_library(id<MTLDevice> dev, NSString *how) {
+  MTLCompileOptions *o = [MTLCompileOptions new];
+  o.libraryType = MTLLibraryTypeDynamic; o.installName = @"@executable_path/hao-dylib.metallib";
+  NSError *e = nil;
+  id<MTLLibrary> lib = [dev newLibraryWithSource:@"#include <metal_stdlib>\nusing namespace metal;\n"
+                                                  "float hao_scale(float x) { return x * 3.0f; }\n" options:o error:&e];
+  fprintf(stderr, "[test] dynamic library source %s error=%s\n", lib ? "OK" : "FAIL", e ? e.localizedDescription.UTF8String : "-");
+  if (!lib) return result("NO-LIBRARY", e.localizedDescription);
+  e = nil;
+  id<MTLDynamicLibrary> dl = [dev newDynamicLibrary:lib error:&e];
+  NSString *props = [NSString stringWithFormat:@"device=\"%@\" via=%@ supportsDynamicLibraries=%d", dev.name, how,
+                     dev.supportsDynamicLibraries];
+  if (!dl) return result("NO-DYLIB", [NSString stringWithFormat:@"%@ error=%@/%ld %@", props, e.domain, (long)e.code,
+                                       e.localizedDescription]);
+  return result("COMPILE-OK", [props stringByAppendingFormat:@" dylib=%@", dl.installName]);
+}
+
 // stitch-kernel: CoreImage's form of stitching (CI::StitchableFunctionDAGDescriptor): a kernel graph
 // (MTLFunctionStitchingGraphSPI, private) over stitch.metal's stop and writePixel: the thread position in the grid, a
 // texture bind, and stop as an early return (MTLFunctionStitchingFunctionNodeSPI isEarlyReturn), so threads 0-3 write
@@ -732,6 +751,7 @@ static int run(char **argv) {
   if (!strcmp(argv[1], "stitch-reflect")) return run_stitch_reflect(dev, how, argv);
   if (!strcmp(argv[1], "binary-archive")) return run_binary_archive(dev, how, argv);
   if (!strcmp(argv[1], "device-info")) return run_device_info(dev, how);
+  if (!strcmp(argv[1], "dynamic-library")) return run_dynamic_library(dev, how);
   int fc = !strcmp(argv[1], "fc-compute"), linked = !strcmp(argv[1], "linked");
 
   NSError *e = nil;

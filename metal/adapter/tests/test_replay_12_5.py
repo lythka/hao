@@ -7,16 +7,20 @@ METAL_ADAPTER_PSP (OCLP's PatcherSupportPkg 2.0.5, mounted): every 12.5 MTL driv
 descriptor-private getters, -[_MTLDevice supportsFamily:] and texture validation for the OS it was built for: under
 the shim it would translate the shim's donor-layout copy a second time. metal27 replaces it with a dylib that only
 re-exports IOKit (built here).
-With METAL_ADAPTER_HOSTRT (make.py host-runtime) and METAL_ADAPTER_BUNDLE (a bundle built with --psp) too: the
-SKL driver (12.5-25) as the replay's driver, its impostor replaced, PCI ID 0x1916 (HD 520), the device-info fields it
-tests set by tests/fake_devinfo.c. The driver loads against Metal27, the shim lets it through (its ivars, superclasses
-and Metal 263.8's descriptor tables), the selector table attaches to its 13 Metal-subclassing classes, and 27's
--[MTLIOAccelDevice initWithAcceleratorPort:] hands over to the driver's -initializeDevice:sharedRef:, which reads the
-device info and creates its hardware resource pools. It ends there on this host: the replay interposer answers every
-IOAccelResourceCreate with NULL, and -initializeFixedAllocators writes into the CPU mapping of its first state heap
-(address 0). Without the device-info fields the driver declines the device (nil). A compile is out of reach for a
-second reason: the SKL device answers llvmVersion 3902 and compiles through the IGC plugin of 12.5's
-AppleIntelGraphicsShared (libMTLIGCCompilerPlugin), which OCLP pairs with the OS's own MTLCompiler, not 3802."""
+With METAL_ADAPTER_HOSTRT (make.py host-runtime) and METAL_ADAPTER_BUNDLE (a bundle built with --psp) too: the SKL
+driver (12.5-25) as the replay's driver, its impostor replaced, PCI ID 0x1916 (HD 520), the device-info fields it
+tests set by tests/fake_devinfo.c, and this checkout's replay interposer (metal/shaders/src/interpose.c: resources
+with memory). The driver loads against Metal27, the shim lets it through (its ivars, superclasses and Metal 263.8's
+descriptor tables), the selector table attaches to its 13 Metal-subclassing classes, and 27's -[MTLIOAccelDevice
+initWithAcceleratorPort:] hands over to the driver's -initializeDevice:sharedRef:, which reads the device info and
+creates its resource pools and fixed allocators: device-info answers, and the device tears down. Without the
+device-info fields the driver declines the device (nil). The SKL device answers llvmVersion 3902 and compiles through
+the IGC plugin of 12.5's AppleIntelGraphicsShared (libMTLIGCCompilerPlugin), which links no GPUCompiler 3802: the
+stand-in gives its service 27's own MTLCompiler (src/native.c). With METAL_ADAPTER_NATIVE (native.py build OUT, for
+the bundle's build) that compiler and the impostor re-export are OUT's: a compute kernel, a render pipeline and a
+dynamic library compile with the 12.5 IGC plugin from 27's AIR as it is; with OCLP's 3802 absent every request (the library from source too)
+goes there. Without 27's own compiler the 3802 route keeps the service: OCLP's 3802 also takes the IGC plugin and
+compiles the downgraded module."""
 import os
 from pathlib import Path
 import re
@@ -33,6 +37,7 @@ EXT = '12.5-25/System/Library/Extensions'
 DRIVERS = ('AppleIntelSKLGraphicsMTLDriver', 'AppleIntelBDWGraphicsMTLDriver', 'AMDMTLBronzeDriver',
            'AMDRadeonX5000MTLDriver', 'AMDRadeonX6000MTLDriver')
 CC = ['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=12.0']
+OS_COMPILER = 'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Libraries/MTLCompilerOS.dylib'
 
 
 def reexport_impostor(name, out):
@@ -88,23 +93,35 @@ class Replay125SKL(unittest.TestCase):
             raise unittest.SkipTest('the bundle was built without --psp (no Metal 263.8 tables)')
         cls.tmp = Path(tempfile.mkdtemp())
         h = cls.tmp / 'hostrt'
-        for d in ('bin', 'fw'):
-            (h / d).parent.mkdir(parents=True, exist_ok=True)
-            (h / d).symlink_to(hostrt / d)
-        (h / 'dl').mkdir()
-        (h / 'root/System/Library/Extensions').mkdir(parents=True)
-        (h / 'bundles').mkdir()
+        (h / 'fw').parent.mkdir(parents=True, exist_ok=True)
+        (h / 'fw').symlink_to(hostrt / 'fw')
+        for d in ('bin', 'dl', 'root/System/Library/Extensions', 'bundles'):
+            (h / d).mkdir(parents=True)
+        shaders = TOOL.parent / 'shaders' / 'src'                    # this checkout's replay interposer
+        subprocess.run(CC[:4] + ['-mmacosx-version-min=13.0', '-O1', '-dynamiclib', str(shaders / 'interpose.c'),
+                                 str(shaders / 'IOAccelerator.tbd'), '-framework', 'IOKit', '-o', str(h / 'bin/ip.dylib')],
+                       check=True)
         name = 'AppleIntelSKLGraphicsMTLDriver'
         b = h / 'bundles' / f'{name}.bundle'
         shutil.copytree(Path(PSP, EXT, f'{name}.bundle'), b)
         shared = Path(PSP, '12.5/System/Library/Extensions/AppleIntelGraphicsShared.bundle')
         shutil.copytree(shared, h / 'root/System/Library/Extensions/AppleIntelGraphicsShared.bundle')
         subprocess.run(['chmod', '-R', 'u+w', str(h)], check=True)
-        reexport_impostor(name, b / 'Contents/MacOS/impostor.dylib')
+        native = os.environ.get('METAL_ADAPTER_NATIVE')
+        cls.native = Path(native, 'root') if native else None
+        if cls.native:
+            shutil.copy(cls.native / f'System/Library/Extensions/{name}.bundle/Contents/MacOS/impostor.dylib',
+                        b / 'Contents/MacOS/impostor.dylib')
+            (h / 'root' / OS_COMPILER).parent.mkdir(parents=True)
+            shutil.copy(cls.native / OS_COMPILER, h / 'root' / OS_COMPILER)
+        else:
+            reexport_impostor(name, b / 'Contents/MacOS/impostor.dylib')
         for f in ('impostor.dylib', 'libigdmd.dylib'):               # absolute install paths: found by leaf name
             shutil.copy(b / 'Contents/MacOS' / f, h / 'dl' / f)
         for f in ('libMTLIGCCompilerPlugin.dylib', 'libigc.dylib'):
             shutil.copy(shared / 'Contents/MacOS' / f, h / 'dl' / f)
+        for f in [h / 'bin/ip.dylib', *(h / 'dl').iterdir()]:     # Apple's signatures do not hold outside /System
+            subprocess.run(['codesign', '-f', '-s', '-', str(f)], check=True, capture_output=True)
         cls.devinfo = cls.tmp / 'fake_devinfo.dylib'
         subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-dynamiclib', '-framework', 'IOKit', str(HERE / 'fake_devinfo.c'),
                         '-o', str(cls.devinfo)], check=True)
@@ -114,10 +131,10 @@ class Replay125SKL(unittest.TestCase):
         cls.without_info = cls.run_case('skl-noinfo')
 
     @classmethod
-    def run_case(cls, label, **env):
+    def run_case(cls, label, kernel='device-info', lib='kernels-27.metallib', **env):
         out = cls.tmp / 'runs'
-        r = subprocess.run([str(TOOL / 'host-replay.sh'), str(cls.h), str(cls.bundle), str(out), label, 'device-info',
-                            'kernels-27.metallib', f'HAO_DRIVER_BUNDLE={cls.drv}', 'RP_PCI_ID=0x19168086', 'RP_LOG=1',
+        r = subprocess.run([str(TOOL / 'host-replay.sh'), str(cls.h), str(cls.bundle), str(out), label, kernel, lib,
+                            f'HAO_DRIVER_BUNDLE={cls.drv}', 'RP_PCI_ID=0x19168086', 'RP_LOG=1',
                             f'DYLD_INSERT_LIBRARIES={cls.h}/bin/ip.dylib:{cls.devinfo}:{cls.bundle}/bin/q2log.dylib',
                             *(f'{k}={v}' for k, v in env.items())], capture_output=True, text=True, timeout=300)
         return r.stdout + (out / label / 'log.txt').read_text(errors='replace')
@@ -125,6 +142,9 @@ class Replay125SKL(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def compiles(self, label, kernel, lib='kernels-27.metallib', **env):
+        return self.run_case(label, kernel, lib, RP_DEVINFO='0x14=24,0x38=3', **env)
 
     def test_the_shim_lets_the_driver_through(self):
         log = self.with_info
@@ -137,17 +157,54 @@ class Replay125SKL(unittest.TestCase):
         log = self.with_info
         for step in ('IOAccelDeviceCreateWithAPIProperty(4d54,Metal)', 'IOConnectCallStructMethod(4d55,sel=11,in=0,out=92)',
                      'IOConnectCallMethod(4d55,sel=10,outS=187)', 'IOConnectCallMethod(4d56,sel=22,outS=16)',
-                     'IOAccelResourceCreate'):
+                     '[ip] resources: create #1 type 0 size 0x200000'):
             self.assertIn(step, log)
-        # the fake device's end: no resource memory for the driver's state heaps
-        self.assertIn('-[MTLIGAccelDevice initializeDevice:sharedRef:]', log)
-        self.assertIn('status=CRASH signal=11', log)
+        self.assertIn('[test] device llvmVersion 3902', log)
+        self.assertRegex(log, r'RESULT kernel=device-info status=PASS device="Intel\(R\) Iris\(TM\) Graphics 550" '
+                              r'via=manual families=Mac1,Mac2,Common1,Common2,Common3')
+        self.assertIn('TEARDOWN kernel=device-info status=OK', log)
 
     def test_without_device_info_the_driver_declines(self):
         self.assertIn('initWithAcceleratorPort: returned nil', self.without_info)
         self.assertIn('status=NO-DEVICE', self.without_info)
         self.assertNotIn('IOAccelResourceCreate', self.without_info)
 
+    def test_compiles_with_27s_own_compiler(self):
+        if not self.native:
+            self.skipTest('set METAL_ADAPTER_NATIVE (native.py build OUT)')
+        add1 = self.compiles('skl-add1', 'add1')
+        self.assertIn("libMTLIGCCompilerPlugin.dylib (no GPUCompiler 3802 link): 27's own compiler", add1)
+        self.assertIn('[standin] native #1 type 1 plugin 0', add1)
+        self.assertIn('RESULT kernel=add1 status=COMPILE-OK device="Intel(R) Iris(TM) Graphics 550" via=manual '
+                      'threadExecutionWidth=32 maxTotalThreadsPerThreadgroup=1024', add1)
+        self.assertIn('TEARDOWN kernel=add1 status=OK', add1)
+        render = self.compiles('skl-render', 'render-color', 'render-27.metallib', HAO_REFLECTION='1')
+        self.assertEqual(len(re.findall(r'native #\d+ reply status 0', render)), 2)          # vertex, fragment
+        self.assertIn('RESULT kernel=render-color status=COMPILE-OK device="Intel(R) Iris(TM) Graphics 550" via=manual '
+                      'pipeline=MTLIGRenderPipelineState', render)
+        dylib = self.compiles('skl-dylib', 'dynamic-library')                  # a type-10 request, not refused
+        self.assertRegex(dylib, r'native #\d+ type 10 plugin 0')
+        self.assertIn('RESULT kernel=dynamic-library status=COMPILE-OK device="Intel(R) Iris(TM) Graphics 550" via=manual '
+                      'supportsDynamicLibraries=1 dylib=@executable_path/hao-dylib.metallib', dylib)
+
+    def test_without_oclps_3802_every_request_is_native(self):
+        if not self.native:
+            self.skipTest('set METAL_ADAPTER_NATIVE (native.py build OUT)')
+        log = self.compiles('skl-source', 'source', HAO_MTLCOMPILER_3802='/nonexistent/3802')
+        self.assertIn("no 3802 compiler: 27's own service", log)
+        self.assertIn('native #1 type 13', log)
+        self.assertIn('native #2 type 1', log)
+        self.assertNotIn('to 31001', log)
+        self.assertIn('RESULT kernel=source status=COMPILE-OK', log)
+
+    def test_without_27s_own_compiler_the_3802_route_keeps_it(self):
+        """OCLP's 3802 takes the 12.5 IGC plugin too (SetPluginPath 0), and compiles 27's AIR after the downgrade."""
+        log = self.compiles('skl-nonative', 'add1', HAO_MTLCOMPILER_NATIVE='/nonexistent/MTLCompilerOS.dylib')
+        self.assertIn("27's own compiler not available, the 3802 route keeps it", log)
+        self.assertIn('[standin] #1 downgrade: type 7 to 31001', log)
+        self.assertIn('[standin] #1 3802 reply status=0', log)
+        self.assertIn('RESULT kernel=add1 status=COMPILE-OK', log)
+        self.assertIn('TEARDOWN kernel=add1 status=OK', log)
 
 if __name__ == '__main__':
     unittest.main()

@@ -536,16 +536,22 @@ static void lock_init(void) {
 static void lock(void) { pthread_once(&gLockOnce, lock_init); pthread_mutex_lock(&gLock); }
 static void unlock(void) { pthread_mutex_unlock(&gLock); }
 
+static void note(const char *fmt, ...);
+#include "native.c"  // the route to 27's own compiler, for devices whose plugin is not a 3802 one
 __attribute__((visibility("default"))) void *MTLCodeGenServiceCreate(void *processName) {
   say("[standin] MTLCodeGenServiceCreate(%p) from:\n", processName); bt();
+  void *nat = native_create(processName);
+  if (nat) return nat;
   pthread_mutex_lock(&gLoad);
   void *r = ((create_t)S3802("MTLCodeGenServiceCreate"))();  // 3802's Create takes no argument
   pthread_mutex_unlock(&gLoad);
   say("[standin] -> 3802 service %p\n", r);
+  native_remember(r, processName);
   return r;
 }
 __attribute__((visibility("default"))) void MTLCodeGenServiceDestroy(void *s) {
   say("[standin] MTLCodeGenServiceDestroy(%p)\n", s);
+  if (native_destroy(s)) return;
   pthread_mutex_lock(&gLoad);
   ((void (*)(void *))S3802("MTLCodeGenServiceDestroy"))(s);
   pthread_mutex_unlock(&gLoad);
@@ -680,6 +686,8 @@ static void igil_check(const char *plugin) {
 __attribute__((visibility("default"))) int MTLCodeGenServiceSetPluginPath(void *s, const char *p, const void *td, size_t tds) {
   say("[standin] SetPluginPath(%p, %s, targetData %zu B)\n", s, p ? p : "-", tds);
   dump("targetdata", 0, td, tds);
+  int nr;
+  if (native_set_plugin(s, p, td, tds, &nr)) return nr;
   pthread_mutex_lock(&gLoad);
 #ifdef HAO_STANDIN_IGIL_DIAG
   igil_check(p);
@@ -1382,6 +1390,7 @@ static void deliver(struct held *h, reply_t cb) {
   free(h->r); free(h->err);
 }
 __attribute__((visibility("default"))) void MTLCodeGenServiceBuildRequest(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb) {
+  if (native_build(s, plugin, type, d, sz, cb)) return;
   __block struct held h = {0};
   reply_t keep_reply = ^(unsigned st, const void *rp, size_t rs, const char *e) {
     if (h.seen++) return;  // the first reply (build delivers one)
