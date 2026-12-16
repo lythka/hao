@@ -123,6 +123,24 @@ in `default`, `custom` and `mxi.metallib`, which made its pipeline and is now `r
 function reading imageblock data: tile memory, which nothing on this GPU writes). `compare` 26B131 against 26C62:
 no new failure.
 
+**Function pointers (2026-12-16; not yet in the baselines).** The stand-in links a stage's linked functions and lowers
+its function pointers (metal/adapter src/fnptr.c), and the driver links what a stage names (above). The full census
+on 26B131 against baseline-26B131.json, the same inputs otherwise: `compare` lists 166 functions that no longer fail
+and none that newly fails; pipelines 24,645 → 24,811; libraries passing 167 → 169 (CoreImage's `ci_ubershader`,
+CoreUSDEdit's `DispEval`). By class: `compile-intrinsic` 351 → 218 (the 133 visible-function-table intrinsics: 0 left),
+`visible-function` 345 → 280, `crash-intel-plugin` 42 → 70, `crash-metal-validation` 28 → 32. Of the 65 that no longer
+end as `visible-function`, 33 make their pipeline, 28 (VFX custom-shader fragments of CinematicCommunication ×2,
+DynamicBackgroundPoster, WeatherUI and VFX ×2, and CoreRE) now reach the Intel plugin and end the process in
+`IGILair_ldst_handling` (a texture read from an argument buffer: the site VFX's own fragments already end at; the
+linked function they call, `vfx::api::applySystemTreatments`, returns its argument), and 4 reach Metal's validation of
+the vertex descriptors the census invents. The 280 left name functions no System library defines as visible
+functions: MPSNDArray 262 (`postfixPrimary_f` and its kin: MPSCore defines `postfixPrimary_f_to_f` and the like under
+other names), RenderBox 8 (`custom_fn`, a client's), ComputeGraph 5 (`event_source::on_terminate`), CoreRE 4 (stitched
+deformers, `cm3d_GeometryVertexData`), MPSImage 1 (`color_conversion`). The 22 affected libraries on 26C62 (System
+volume of the 27.3 IPSW) move the same way: pipelines 3,730 → 3,896, `visible-function` 345 → 280,
+`compile-intrinsic` 151 → 18, `crash-intel-plugin` 14 → 42, `crash-metal-validation` 4 → 8; 26B131's same 22: 3,725 →
+3,891 and the same class counts. 93 stages linked functions (51 from another library, 42 from their own).
+
 ## Baselines
 
 [baseline-26B131.json](baseline-26B131.json) (27.2.1) and [baseline-26C62.json](baseline-26C62.json) (27.3): totals by
