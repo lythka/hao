@@ -8,7 +8,8 @@
 // (no input, the fragment stage given to vertex functions) and census_kernel (a pipeline to attach binary archives to).
 // Per library: newLibraryWithURL:; a library with no function is also tried as a binary archive
 // (newBinaryArchiveWithDescriptor:, then a compute pipeline of the partners' census_kernel with it attached).
-// Per function (functionNames, sorted): specialized with every constant 0 when it has constants, then
+// Per function (functionNames, sorted): specialized with every constant 0 when it has constants (then 1, then the
+// required ones 0, when Metal refuses that; after an endless-loop refusal, numbers 1 and booleans false), then
 //   kernel -> newComputePipelineStateWithFunction:error:
 //   vertex -> render pipeline with census_fragment (rasterization off for a void vertex function), every active
 //             stage_in attribute in one buffer (index 30)
@@ -73,10 +74,15 @@ static id<MTLDevice> make_device(void) {
   return dev;
 }
 
-// Every constant of F set to 0, or (ONE) to 1 of its type (1, 1.0, true in every element).
-static id<MTLFunction> specialized(id<MTLLibrary> lib, id<MTLFunction> f, BOOL one, NSError **e) {
+// The specializations the census tries: every constant 0; every constant 1 of its type (1, 1.0, true in every
+// element); numbers 1 and booleans false; only the required constants, 0 (an optional constant, one the source tests
+// with is_function_constant_defined, keeps the library's own default).
+enum { ZERO, ONE, NUMBERS_ONE, REQUIRED_ZERO };
+static const char *const kModes[] = {"0", "1", "numbers-1", "required-0"};
+static id<MTLFunction> specialized(id<MTLLibrary> lib, id<MTLFunction> f, int mode, NSError **e) {
   MTLFunctionConstantValues *cv = [MTLFunctionConstantValues new];
   for (MTLFunctionConstant *c in f.functionConstantsDictionary.allValues) {
+    if (mode == REQUIRED_ZERO && !c.required) continue;
     uint8_t v[64] = {0}; MTLDataType t = c.type;
     unsigned n = 1, size = 4, fl = 0;  // elements, element size, float kind (1 float, 2 half)
     if (t >= MTLDataTypeFloat && t <= MTLDataTypeFloat4) { n = (unsigned)(t - MTLDataTypeFloat) + 1; fl = 1; }
@@ -85,6 +91,8 @@ static id<MTLFunction> specialized(id<MTLLibrary> lib, id<MTLFunction> f, BOOL o
     else if (t >= MTLDataTypeShort && t <= MTLDataTypeUShort4) { n = (unsigned)(t - MTLDataTypeShort) % 4 + 1; size = 2; }
     else if (t >= MTLDataTypeChar && t <= MTLDataTypeBool4) { n = (unsigned)(t - MTLDataTypeChar) % 4 + 1; size = 1; }
     else if (t >= MTLDataTypeLong && t <= MTLDataTypeULong4) { n = (unsigned)(t - MTLDataTypeLong) % 4 + 1; size = 8; }
+    BOOL boolean = t == MTLDataTypeBool || (t >= MTLDataTypeBool2 && t <= MTLDataTypeBool4);
+    BOOL one = mode == ONE || (mode == NUMBERS_ONE && !boolean);
     for (unsigned k = 0; one && k < n; k++) {
       if (fl == 1) { float x = 1; memcpy(v + 4 * k, &x, 4); } else if (fl == 2) v[2 * k + 1] = 0x3c; else v[size * k] = 1;
     }
@@ -92,20 +100,29 @@ static id<MTLFunction> specialized(id<MTLLibrary> lib, id<MTLFunction> f, BOOL o
   }
   return [lib newFunctionWithName:f.name constantValues:cv error:e];
 }
-// F specialized with every constant 0. Some libraries compute argument locations from their constants (MPS: a texture
-// at index MPSMaxBatchSize), so all zeros can be a specialization Metal's own compiler refuses ("invalid location"):
-// then every constant 1, and a [census] RETRY line names the first refusal.
+// F specialized, the first of gModes Metal accepts (else the last refusal): a [census] RETRY line names each refusal and the next try. Some
+// libraries compute argument locations from their constants (MPS: a texture at index MPSMaxBatchSize; VideoToolbox's
+// and PencilKit's texture and attachment indices), so a uniform value can be a specialization Metal's own compiler
+// refuses ("invalid location", "duplicated attachment index").
+static const int kFirst[] = {ZERO, ONE, REQUIRED_ZERO, -1};
+// the retry of a function the stand-in refused as an endless loop: counts and strides 1, switches as before
+static const int kLoop[] = {NUMBERS_ONE, ONE, -1};
+static const int *gModes = kFirst;
 static id<MTLFunction> zero_specialized(id<MTLLibrary> lib, id<MTLFunction> f, NSUInteger *count, NSError **e) {
   NSDictionary *constants = f.functionConstantsDictionary;
   *count = constants.count;
   if (!constants.count) return f;
-  NSError *z = nil;
-  id<MTLFunction> g = specialized(lib, f, NO, &z);
-  if (g) return g;
-  printf("[census] RETRY constants=1 err=%s\n", errtext(z).UTF8String);
-  g = specialized(lib, f, YES, e);
-  if (!g && e && !*e) *e = z;
-  return g;
+  NSError *last = nil;
+  for (const int *m = gModes; *m >= 0; m++) {
+    NSError *z = nil;
+    if (m != gModes) printf("[census] RETRY constants=%s\n", kModes[*m]);
+    id<MTLFunction> g = specialized(lib, f, *m, &z);
+    if (g) return g;
+    last = z;
+    printf("[census] REFUSED constants=%s err=%s\n", kModes[*m], errtext(z).UTF8String);
+  }
+  if (e) *e = last;
+  return nil;
 }
 
 // stage_in attribute type -> vertex format and size (MTLDataType -> MTLVertexFormat); 0 when there is none.
@@ -119,18 +136,51 @@ static NSUInteger vformat(MTLDataType t, NSUInteger *size) {
   return 0;
 }
 
-// Every active stage_in attribute of VERTEX in one interleaved buffer (index 30); NO for a type without a format.
+// Every stage_in attribute of VERTEX, interleaved: per-vertex (or, for a post-tessellation vertex function, per
+// control point) data in buffer 30, per-patch data in buffer 29, each layout with the step function Metal's validation
+// asks for. Reflection can call an attribute inactive that the compiled function reads (SceneKit's
+// commonprofile_vert: Metal then refuses the pipeline for the missing descriptor), so inactive attributes are
+// described too when their type has a format. NO for an active attribute whose type has no format.
 static BOOL describe(id<MTLFunction> vertex, MTLRenderPipelineDescriptor *d, NSString **err) {
-  MTLVertexDescriptor *vd = [MTLVertexDescriptor new]; NSUInteger offset = 0, described = 0;
+  MTLVertexDescriptor *vd = [MTLVertexDescriptor new]; NSUInteger offset[2] = {0, 0}, described = 0;
   for (MTLVertexAttribute *a in vertex.vertexAttributes) {
-    if (!a.isActive) continue;
-    NSUInteger size = 0, fmt = vformat(a.attributeType, &size);
-    if (!fmt) { *err = [NSString stringWithFormat:@"stage_in type %lu", (unsigned long)a.attributeType]; return NO; }
-    vd.attributes[a.attributeIndex].format = fmt; vd.attributes[a.attributeIndex].offset = offset;
-    vd.attributes[a.attributeIndex].bufferIndex = 30; offset += (size + 3) & ~3ul; described++;
+    NSUInteger size = 0, fmt = vformat(a.attributeType, &size), patch = a.isPatchData ? 1 : 0;
+    if (!fmt) {
+      if (!a.isActive) continue;
+      *err = [NSString stringWithFormat:@"stage_in type %lu", (unsigned long)a.attributeType]; return NO;
+    }
+    vd.attributes[a.attributeIndex].format = fmt; vd.attributes[a.attributeIndex].offset = offset[patch];
+    vd.attributes[a.attributeIndex].bufferIndex = patch ? 29 : 30; offset[patch] += (size + 3) & ~3ul; described++;
   }
-  if (described) { vd.layouts[30].stride = offset; d.vertexDescriptor = vd; }
+  if (!described) return YES;
+  BOOL post = vertex.patchType != MTLPatchTypeNone;
+  if (offset[0]) {
+    vd.layouts[30].stride = offset[0];
+    vd.layouts[30].stepFunction = post ? MTLVertexStepFunctionPerPatchControlPoint : MTLVertexStepFunctionPerVertex;
+  }
+  if (offset[1]) { vd.layouts[29].stride = offset[1]; vd.layouts[29].stepFunction = MTLVertexStepFunctionPerPatch; }
+  d.vertexDescriptor = vd;
   return YES;
+}
+
+// A kernel's [[stage_in]] attributes (MTLFunction.stageInputAttributes), interleaved in buffer 30 and stepped by
+// the thread position in X: the stage-input descriptor a compute pipeline with stage_in needs (Metal's compiler
+// refuses it without: "Function requires stage_in attributes but no descriptor was set"). nil when the kernel has
+// none; *err for an attribute whose type has no format.
+static MTLStageInputOutputDescriptor *stage_input(id<MTLFunction> kernel, NSString **err) {
+  MTLStageInputOutputDescriptor *sd = [MTLStageInputOutputDescriptor new]; NSUInteger offset = 0;
+  for (MTLAttribute *a in kernel.stageInputAttributes) {
+    NSUInteger size = 0, fmt = vformat(a.attributeType, &size);  // MTLAttributeFormat has MTLVertexFormat's values
+    if (!fmt) {
+      if (!a.isActive) continue;
+      *err = [NSString stringWithFormat:@"stage_in type %lu", (unsigned long)a.attributeType]; return nil;
+    }
+    sd.attributes[a.attributeIndex].format = (MTLAttributeFormat)fmt; sd.attributes[a.attributeIndex].offset = offset;
+    sd.attributes[a.attributeIndex].bufferIndex = 30; offset += (size + 3) & ~3ul;
+  }
+  if (!offset) return nil;
+  sd.layouts[30].stride = offset; sd.layouts[30].stepFunction = MTLStepFunctionThreadPositionInGridX;
+  return sd;
 }
 
 // The library's vertex functions as partners for FRAGMENT, by shared name (after vs/fs, vertex/fragment) first.
@@ -168,6 +218,42 @@ static NSArray *library_vertices(id<MTLLibrary> lib, NSString *fragment) {
   return out;
 }
 
+// The colour format that holds an output of TYPE (float2, int4, ushort, ...): its components, 32 bits each (16 for
+// half, short and ushort); 0 for another type.
+static MTLPixelFormat format_for(NSString *type) {
+  static const struct { const char *t; MTLPixelFormat f[4]; } m[] = {
+    {"float", {MTLPixelFormatR32Float, MTLPixelFormatRG32Float, MTLPixelFormatRGBA32Float, MTLPixelFormatRGBA32Float}},
+    {"half", {MTLPixelFormatR16Float, MTLPixelFormatRG16Float, MTLPixelFormatRGBA16Float, MTLPixelFormatRGBA16Float}},
+    {"int", {MTLPixelFormatR32Sint, MTLPixelFormatRG32Sint, MTLPixelFormatRGBA32Sint, MTLPixelFormatRGBA32Sint}},
+    {"uint", {MTLPixelFormatR32Uint, MTLPixelFormatRG32Uint, MTLPixelFormatRGBA32Uint, MTLPixelFormatRGBA32Uint}},
+    {"short", {MTLPixelFormatR16Sint, MTLPixelFormatRG16Sint, MTLPixelFormatRGBA16Sint, MTLPixelFormatRGBA16Sint}},
+    {"ushort", {MTLPixelFormatR16Uint, MTLPixelFormatRG16Uint, MTLPixelFormatRGBA16Uint, MTLPixelFormatRGBA16Uint}}};
+  NSUInteger n = 1, len = type.length;
+  if (len && isdigit([type characterAtIndex:len - 1])) { n = [type characterAtIndex:len - 1] - '0'; type = [type substringToIndex:len - 1]; }
+  for (size_t i = 0; n >= 1 && n <= 4 && i < sizeof m / sizeof *m; i++) if ([type isEqualToString:@(m[i].t)]) return m[i].f[n - 1];
+  return 0;
+}
+// "output of type T is not compatible with a MTLPixelFormatX color attachement" does not name the attachment: each
+// attachment in turn gets T's format; while Metal repeats the same message, the change is undone and the
+// next one tried. NO when no attachment is left to try.
+static BOOL attachment_probe(NSString *err, MTLPixelFormat *pfs, int attachments, int *probe, MTLPixelFormat *old,
+                             NSString **probeErr) {
+  static NSRegularExpression *re;
+  if (!re) re = [NSRegularExpression regularExpressionWithPattern:@"output of type (\\w+) is not compatible with a MTLPixelFormat\\w+ color" options:0 error:nil];
+  NSTextCheckingResult *m = [re firstMatchInString:err options:0 range:NSMakeRange(0, err.length)];
+  MTLPixelFormat want = m ? format_for([err substringWithRange:[m rangeAtIndex:1]]) : 0;
+  if (!want) return NO;
+  int from = 0;
+  if (*probe >= 0 && [err isEqualToString:*probeErr]) { pfs[*probe] = *old; from = *probe + 1; }
+  for (int a = from; a < attachments; a++) {
+    if (pfs[a] == want) continue;
+    *old = pfs[a]; pfs[a] = want; *probe = a; *probeErr = err;
+    return YES;
+  }
+  *probe = -1;
+  return NO;
+}
+
 static NSString *compile(id<MTLDevice> dev, id<MTLLibrary> lib, id<MTLFunction> f, id<MTLFunction> partnerV,
                          id<MTLFunction> partnerF, NSString **stage) {
   NSError *e = nil;
@@ -177,7 +263,16 @@ static NSString *compile(id<MTLDevice> dev, id<MTLLibrary> lib, id<MTLFunction> 
   switch (f.functionType) {
     case MTLFunctionTypeKernel: {
       *stage = @"compute";
-      id p = keep([dev newComputePipelineStateWithFunction:g error:&e]);
+      NSString *err = nil;
+      MTLStageInputOutputDescriptor *sd = stage_input(g, &err);
+      if (err) { *stage = @"stage-input-descriptor"; return err; }
+      id p;
+      if (sd) {
+        MTLComputePipelineDescriptor *cd = [MTLComputePipelineDescriptor new];
+        cd.computeFunction = g; cd.stageInputDescriptor = sd;
+        p = keep([dev newComputePipelineStateWithDescriptor:cd options:MTLPipelineOptionNone reflection:nil error:&e]);
+      } else
+        p = keep([dev newComputePipelineStateWithFunction:g error:&e]);
       return p ? nil : errtext(e ?: [NSError errorWithDomain:@"census" code:0 userInfo:@{NSLocalizedDescriptionKey: @"nil"}]);
     }
     case MTLFunctionTypeVertex: {
@@ -210,12 +305,14 @@ static NSString *compile(id<MTLDevice> dev, id<MTLLibrary> lib, id<MTLFunction> 
       // one beyond 0), a format with fewer components (R32Float), or an integer one
       NSMutableArray *partners = [NSMutableArray arrayWithObject:partnerV];
       NSString *err = nil, *linkErr = nil;
-      MTLPixelFormat pf = MTLPixelFormatBGRA8Unorm;
-      int attachments = 1, adjust = 0; BOOL depth = NO;
+      MTLPixelFormat pf = MTLPixelFormatBGRA8Unorm, pfs[8];
+      for (int a = 0; a < 8; a++) pfs[a] = pf;
+      int attachments = 1, adjust = 0, probe = -1; BOOL depth = NO;
+      MTLPixelFormat probeOld = 0; NSString *probeErr = nil;
       for (NSUInteger k = 0; k < partners.count; k++) {
         MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
         d.vertexFunction = partners[k]; d.fragmentFunction = g;
-        for (int a = 0; a < attachments; a++) d.colorAttachments[a].pixelFormat = pf;
+        for (int a = 0; a < attachments; a++) d.colorAttachments[a].pixelFormat = pfs[a];
         if (depth) d.depthAttachmentPixelFormat = MTLPixelFormatDepth32Float;
         *stage = k ? [NSString stringWithFormat:@"fragment+%@", [partners[k] name]] : @"fragment";
         if (!describe(partners[k], d, &err)) continue;
@@ -223,16 +320,17 @@ static NSString *compile(id<MTLDevice> dev, id<MTLLibrary> lib, id<MTLFunction> 
         id p = keep([dev newRenderPipelineStateWithDescriptor:d error:&e]);
         if (p) return nil;
         err = errtext(e);
-        if (adjust < 4) {
-          BOOL again = YES;
+        if (adjust < 16) {
+          BOOL again = YES; MTLPixelFormat was = pf;
           if ([err rangeOfString:@"whose pixel format is MTLPixelFormatInvalid"].location != NSNotFound && attachments == 1) attachments = 8;
-          else if ([err rangeOfString:@"of type uint"].location != NSNotFound && pf != MTLPixelFormatR32Uint) pf = MTLPixelFormatR32Uint;
-          else if ([err rangeOfString:@"of type int"].location != NSNotFound && pf != MTLPixelFormatR32Sint) pf = MTLPixelFormatR32Sint;
-          else if ([err rangeOfString:@"of type ushort"].location != NSNotFound && pf != MTLPixelFormatR16Uint) pf = MTLPixelFormatR16Uint;
-          else if ([err rangeOfString:@"of type short"].location != NSNotFound && pf != MTLPixelFormatR16Sint) pf = MTLPixelFormatR16Sint;
-          else if ([err rangeOfString:@"not have enough components"].location != NSNotFound && pf != MTLPixelFormatR32Float) pf = MTLPixelFormatR32Float;
+          else if (adjust < 4 && [err rangeOfString:@"of type uint"].location != NSNotFound && pf != MTLPixelFormatR32Uint) pf = MTLPixelFormatR32Uint;
+          else if (adjust < 4 && [err rangeOfString:@"of type int"].location != NSNotFound && pf != MTLPixelFormatR32Sint) pf = MTLPixelFormatR32Sint;
+          else if (adjust < 4 && [err rangeOfString:@"of type ushort"].location != NSNotFound && pf != MTLPixelFormatR16Uint) pf = MTLPixelFormatR16Uint;
+          else if (adjust < 4 && [err rangeOfString:@"of type short"].location != NSNotFound && pf != MTLPixelFormatR16Sint) pf = MTLPixelFormatR16Sint;
+          else if (adjust < 4 && [err rangeOfString:@"not have enough components"].location != NSNotFound && pf != MTLPixelFormatR32Float) pf = MTLPixelFormatR32Float;
           else if ([err rangeOfString:@"depthAttachmentPixelFormat"].location != NSNotFound && !depth) depth = YES;
-          else again = NO;
+          else again = attachment_probe(err, pfs, attachments, &probe, &probeOld, &probeErr);
+          if (pf != was) for (int a = 0; a < 8; a++) pfs[a] = pf;
           if (again) { adjust++; k--; continue; }
         }
         if ([err rangeOfString:@"Link failed"].location == NSNotFound) {
@@ -326,7 +424,17 @@ int main(int argc, char **argv) { @autoreleasepool {
       if (!f) { printf("[census] END %ld %ld status=FAIL stage=function err=nil\n", i, j); continue; }
       NSString *stage = @"-";
       alarm(timeout);
+      gModes = kFirst;
       NSString *err = compile(dev, lib, f, partnerV, partnerF, &stage);
+      // the stand-in refuses a loop that never exits; with every constant 0 a loop can step by a constant 0
+      // (MTLBVHBuilder's binning loops): once more with counts and strides 1, and a [census] LOOP-RETRY line names it
+      if (err && f.functionConstantsDictionary.count && [err rangeOfString:@"a loop that never exits"].location != NSNotFound) {
+        printf("[census] LOOP-RETRY constants=%s err=%s\n", kModes[kLoop[0]], err.UTF8String);
+        gModes = kLoop; stage = @"-";
+        alarm(timeout);
+        err = compile(dev, lib, f, partnerV, partnerF, &stage);
+        gModes = kFirst;
+      }
       alarm(0);
       const char *status = !err ? "OK" : [err isEqualToString:@"SKIP"] ? "SKIP" : "FAIL";
       printf("[census] END %ld %ld status=%s stage=%s err=%s\n", i, j, status, stage.UTF8String,

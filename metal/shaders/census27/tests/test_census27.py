@@ -2,7 +2,9 @@
 baseline comparison, and the committed baselines' consistency. Run:
 python3.14 -I -B -m unittest discover -s metal/shaders/census27/tests"""
 import argparse
+import contextlib
 import importlib.util
+import io
 import json
 from pathlib import Path
 import struct
@@ -81,6 +83,25 @@ LOG = '''[census] device Intel HD Graphics 4000
 [census] BEGIN 0 11 checked_kernel
 [census] FN 0 11 type=3 constants=0
 [census] END 0 11 status=FAIL stage=compute err=CompilerError/2 the legacy compiler cannot read this function: the HD 4000 compiler has no implementation of mtl.force_not_checked.load.i64.p1
+[census] BEGIN 0 12 bins_kernel
+[census] FN 0 12 type=3 constants=27
+[census] LOOP-RETRY constants=numbers-1 err=CompilerError/2 the legacy compiler cannot read this function: bins_kernel has a loop that never exits with a branch inside it
+[census] END 0 12 status=OK stage=compute err=-
+[census] BEGIN 0 13 bvh_kernel
+[census] FN 0 13 type=3 constants=27
+[standin] #9 air: bvh_kernel has a loop that never exits with a branch inside it
+[census] LOOP-RETRY constants=numbers-1 err=CompilerError/2 the legacy compiler cannot read this function: bvh_kernel has a loop that never exits with a branch inside it
+[census] END 0 13 status=FAIL stage=compute err=CompilerError/2 the legacy compiler cannot read this function: the HD 4000 compilers cannot take air.intersect.instancing (ray tracing)
+[census] BEGIN 0 14 stage_in_kernel
+[census] FN 0 14 type=3 constants=0
+[census] END 0 14 status=FAIL stage=stage-input-descriptor err=stage_in type 60
+[census] BEGIN 0 15 picked_kernel
+[census] FN 0 15 type=3 constants=3
+[census] REFUSED constants=0 err=MTLLibraryErrorDomain/3 error: texture argument a has invalid location (<0,1>) in picked_kernel
+[census] RETRY constants=1
+[census] REFUSED constants=1 err=MTLLibraryErrorDomain/3 error: texture argument a has invalid location (<1,1>) in picked_kernel
+[census] RETRY constants=required-0
+[census] END 0 15 status=OK stage=compute err=-
 [census] BEGIN 0 5 hangs
 [census] FN 0 5 type=3 constants=0
 rosetta error: unexpectedly need to EmulateForward on a synchronous exception
@@ -93,15 +114,21 @@ class Parse(unittest.TestCase):
         out = Path(self.tmp.name)
         libs = [dict(path='/System/A.metallib', kind='MTLB', size=1, function_language={'good_kernel': '4.1'}),
                 dict(path='/System/archive.metallib', kind='fat', size=1),
-                dict(path='/System/index.metallib', kind='indexed-LLVM', size=1)]
+                dict(path='/System/index.metallib', kind='indexed-LLVM', size=1),
+                dict(path='/System/Library/Extensions/AGXMetalG14X.bundle/Contents/Resources/tensor.metallib', kind='MTLB', size=1)]
         (out / 'inventory.json').write_text(json.dumps(dict(system_build='27X1', libraries=libs)))
         shard = out / 'shard-00'
         shard.mkdir()
-        (shard / 'libs.txt').write_text('/root/System/A.metallib\t\x1f\n/root/System/archive.metallib\t\n/root/System/index.metallib\t\n')
+        (shard / 'libs.txt').write_text('/root/System/A.metallib\t\x1f\n/root/System/archive.metallib\t\n/root/System/index.metallib\t\n'
+                                       '/root/System/Library/Extensions/AGXMetalG14X.bundle/Contents/Resources/tensor.metallib\t\n')
         (shard / 'attempt-000.txt').write_text(LOG)
         (shard / 'attempt-001.txt').write_text('[census] LIB 1 status=FAIL err=MTLLibraryErrorDomain/1 no AIR slice\n'
                                                '[census] ARCHIVE 1 status=OK pipeline=OK err=-\n'
                                                '[census] LIB 2 status=OK functions=0\n[census] ARCHIVE 2 status=OK pipeline=OK err=-\n'
+                                               '[census] LIB 3 status=OK functions=2\n[census] BEGIN 3 0 agx_runtime\n'
+                                               '[census] FN 3 0 type=3 constants=0\n'
+                                               '[census] END 3 0 status=FAIL stage=compute err=CompilerError/2 unable to copy bitcode for function \n'
+                                               '[census] BEGIN 3 1 agx_linked\n[census] END 3 1 status=SKIP stage=no-stage err=-\n'
                                                '[census] DONE\n')
         self.out = out
 
@@ -116,7 +143,11 @@ class Parse(unittest.TestCase):
                                'hangs': 'host-rosetta', 'bf16_kernel': 'refused-unreadable-module',
                                'interp_fragment': 'compile-intrinsic', 'ms_array_kernel': 'refused-multisample-array',
                                'rt_kernel': 'refused-ray-tracing', 'endless_kernel': 'refused-endless-loop',
-                               'checked_kernel': 'compile-intrinsic'})
+                               'checked_kernel': 'compile-intrinsic', 'bins_kernel': 'ok', 'bvh_kernel': 'refused-ray-tracing',
+                               'stage_in_kernel': 'census-vertex-descriptor', 'picked_kernel': 'ok',
+                               'agx_runtime': 'compile-other', 'agx_linked': 'not-a-pipeline-stage'})
+        bins = next(r for (_, n), r in records.items() if n == 'bins_kernel')
+        self.assertTrue(bins['notes'][0].startswith('[census] LOOP-RETRY'))
         checked = next(r for (_, n), r in records.items() if n == 'checked_kernel')
         self.assertEqual(census27.classify(checked)[1], 'mtl.force_not_checked_load')
         interp = next(r for (_, n), r in records.items() if n == 'interp_fragment')
@@ -135,11 +166,18 @@ class Parse(unittest.TestCase):
         d = b['libraries_detail']
         self.assertEqual(d['/System/A.metallib']['verdict'], 'fails')
         self.assertEqual(sorted(census27.failing_of(d['/System/A.metallib'])),
-                         ['bf16_kernel', 'blend_fragment', 'checked_kernel', 'endless_kernel', 'hangs', 'interp_fragment',
-                          'ms_array_kernel', 'rt_kernel', 'tile_kernel'])
+                         ['bf16_kernel', 'blend_fragment', 'bvh_kernel', 'checked_kernel', 'endless_kernel', 'hangs',
+                          'interp_fragment', 'ms_array_kernel', 'rt_kernel', 'stage_in_kernel', 'tile_kernel'])
         self.assertEqual(d['/System/archive.metallib']['verdict'], 'binary-archive')
         self.assertEqual(d['/System/index.metallib']['verdict'], 'llvm-module-index')
         self.assertEqual(b['by_language']['4.1'], {'ok': 1})
+        agx = d['/System/Library/Extensions/AGXMetalG14X.bundle/Contents/Resources/tensor.metallib']
+        # an Apple GPU driver's resource: its failures are not applicable on this GPU and not failing
+        self.assertEqual(agx['verdict'], 'agx-driver-resource')
+        self.assertEqual(agx['counts'], {'agx-driver-resource': 1, 'not-a-pipeline-stage': 1})
+        self.assertNotIn('failing', agx)
+        self.assertEqual(b['classes']['agx-driver-resource'], 1)
+        self.assertEqual(b['loop_retry'], {'ok': 1, 'refused-ray-tracing': 1})
 
     def test_compare_finds_new_failures(self):
         old, new = self.out / 'old.json', self.out / 'new.json'
@@ -149,6 +187,16 @@ class Parse(unittest.TestCase):
         new.write_text(json.dumps(b))
         self.assertEqual(census27.compare(argparse.Namespace(old=old, new=new)), 1)
         self.assertEqual(census27.compare(argparse.Namespace(old=new, new=old)), 0)
+        # a function failing in both with another class is listed, not a new failure
+        b = json.loads(old.read_text())
+        a = b['libraries_detail']['/System/A.metallib']['failing']
+        rt = a.pop('refused-ray-tracing')
+        a.setdefault('compile-other', {}).update(rt)
+        new.write_text(json.dumps(b))
+        listing = io.StringIO()
+        with contextlib.redirect_stdout(listing):
+            self.assertEqual(census27.compare(argparse.Namespace(old=old, new=new)), 0)
+        self.assertIn('changed /System/A.metallib bvh_kernel: refused-ray-tracing -> compile-other', listing.getvalue())
 
 
 class Baselines(unittest.TestCase):
@@ -165,7 +213,7 @@ class Baselines(unittest.TestCase):
                 for k, v in lib['counts'].items():
                     counted[k] = counted.get(k, 0) + v
                 for fn, cls in census27.failing_of(lib).items():
-                    self.assertNotIn(cls, ('ok', 'not-a-pipeline-stage', 'ok-fragment-unlinked'), fn)
+                    self.assertNotIn(cls, census27.PASSING + census27.NOT_APPLICABLE, fn)
             self.assertEqual(counted, b['classes'])
             self.assertLess(f.stat().st_size, 1 << 20)   # the repository's file size limit
 

@@ -312,9 +312,13 @@ def classify(record):
         if compiled_alone(record):
             return 'ok-fragment-unlinked', err[:200]
         return 'census-no-partner', err[:200]
-    if stage == 'vertex-descriptor':
+    if stage in ('vertex-descriptor', 'stage-input-descriptor'):
         return 'census-vertex-descriptor', err[:200]
-    text = err + '\n' + notes
+    # after a retry with other constants (the stand-in refused an endless loop), only the retry's own lines count;
+    # the census's own lines (retries, refused specializations) are not the compiler's
+    lines = record.get('notes', [])
+    loop = max((k for k, n in enumerate(lines) if n.startswith('[census] LOOP-RETRY')), default=-1)
+    text = err + '\n' + '\n'.join(n for n in lines[loop + 1:] if not n.startswith('[census] '))
     named = sorted({family(n) for n in NAMED_INTRINSIC.findall(text) if not n.startswith(('air.version', 'air.language'))}
                    | set(UNDEFINED.findall(text)))
     hint = ''
@@ -421,7 +425,7 @@ def keep_note(line):
     return bool(re.search(r'LLVM ERROR|error|Error|air\.|status=[1-9]|abort|ssertion|nsupported|Cannot|fault|q2log|'
                           r'generateIGIL|BuildRequestWithOptions|getLazyBitcodeModule|fixIr|report_fatal|ReportFailure|'
                           r'backendCompileExecutableRequest', line)) \
-        and not line.startswith('[ip]') or line.startswith('rosetta error') or 'PCH file' in line
+        and not line.startswith('[ip]') or line.startswith(('rosetta error', '[census] ')) or 'PCH file' in line
 
 
 def summary(args):
@@ -434,17 +438,22 @@ def summary(args):
     classes = collections.Counter()
     families = collections.Counter()
     by_language = collections.defaultdict(collections.Counter)
+    loop_retry = collections.Counter()  # final class of the functions retried after an endless-loop refusal
     for (path, name), r in sorted(records.items()):
         cls, detail = classify(r)
+        if cls not in PASSING and AGX_DRIVER.match(path):
+            cls, detail = 'agx-driver-resource', cls + ': ' + detail
         by_language[by_path.get(path, {}).get('function_language', {}).get(name) or '?'][cls] += 1
         r['class'], r['detail'] = cls, detail
+        if any(n.startswith('[census] LOOP-RETRY') for n in r.get('notes', [])):
+            loop_retry[cls] += 1
         classes[cls] += 1
         if cls.endswith('-intrinsic') or cls == 'crash-igil-unsupported-function':
             for f in {family(n) for n in detail.split(',') if n.startswith('air')}:
                 families[f] += 1
         lib = per_lib.setdefault(path, dict(counts=collections.Counter(), failing={}))
         lib['counts'][cls] += 1
-        if cls not in ('ok', 'not-a-pipeline-stage', 'ok-fragment-unlinked'):
+        if cls not in PASSING + NOT_APPLICABLE:
             lib['failing'][name] = [cls, detail]
     for path, row in by_path.items():
         lib = per_lib.setdefault(path, dict(counts=collections.Counter(), failing={}))
@@ -461,7 +470,8 @@ def summary(args):
     (out / 'results.json').write_text(json.dumps([dict(r) for r in records.values()], indent=1) + '\n')
     totals = dict(system_build=inv['system_build'], libraries=len(by_path), functions=len(records),
                   classes=dict(sorted(classes.items())), families=dict(families.most_common()),
-                  by_language={v: dict(sorted(c.items())) for v, c in sorted(by_language.items())})
+                  by_language={v: dict(sorted(c.items())) for v, c in sorted(by_language.items())},
+                  loop_retry=dict(sorted(loop_retry.items())))
     lib_status = collections.Counter()
     for path, lib in per_lib.items():
         lib['verdict'] = verdict(lib, path)
@@ -476,13 +486,19 @@ def summary(args):
                                               counts=dict(sorted(l['counts'].items())),
                                               **({'archive': l['archive'], 'archive_pipeline': l['archive_pipeline']}
                                                  if 'archive' in l else {}),
-                                              **({'failing': grouped(l['failing'])}
-                                                 if l['failing'] and l['verdict'] != 'agx-driver-resource' else {}))
+                                              **({'failing': grouped(l['failing'])} if l['failing'] else {}))
                                       for p, l in sorted(per_lib.items())})
         Path(args.baseline).write_text(json.dumps(base, indent=None, separators=(',', ':'), sort_keys=False)
                                        .replace('},"/', '},\n"/') + '\n')
 
 
+PASSING = ('ok', 'not-a-pipeline-stage', 'ok-fragment-unlinked')
+# The Apple GPU drivers' own resources (AGXMetal*.bundle/Contents/Resources: their runtimes and archives of driver
+# bitcode). In the x86_64 cache only AGXCompilerCore and the AGXMetal* images name these files, no image links
+# either, and an AGXMetal* bundle is the Metal driver of an AGXAccelerator (kexts that match only Apple silicon GPU
+# nodes, AppleARMIODevice gpu,t8xxx/t60xx): no Intel Mac loads them. Their functions are counted apart, not failing.
+AGX_DRIVER = re.compile(r'/System/Library/Extensions/AGXMetal[^/]*\.bundle/')
+NOT_APPLICABLE = ('agx-driver-resource',)
 # what the census could not decide on the host: no vertex stage found to link with, no vertex descriptor, Rosetta
 UNCHECKED = ('census-no-partner', 'census-vertex-descriptor', 'host-rosetta')
 
@@ -502,13 +518,13 @@ def failing_of(lib):
 
 def verdict(lib, path=''):
     counts = lib['counts']
-    if re.match(r'/System/Library/Extensions/AGX', path):
+    if AGX_DRIVER.match(path):
         return 'agx-driver-resource'  # loaded by an Apple GPU's driver only; nothing on this GPU reaches it
     if lib.get('container') == 'indexed-LLVM':
         return 'llvm-module-index'  # LLVM modules by name, for a framework's own linking; no Metal function in it
     if lib.get('load') == 'OK' and not counts and lib.get('types') and set(lib['types']) <= {'4', '5'}:
         return 'stitchable-only'  # visible/stitchable functions only: reached through function stitching, not pipelines
-    bad = sum(v for k, v in counts.items() if k not in UNCHECKED + ('ok', 'not-a-pipeline-stage', 'ok-fragment-unlinked'))
+    bad = sum(v for k, v in counts.items() if k not in UNCHECKED + PASSING + NOT_APPLICABLE)
     if lib.get('load') != 'OK':
         if lib.get('archive') == 'OK':
             return 'binary-archive'
@@ -534,6 +550,8 @@ def compare(args):
         for fn, cls in nf.items():
             if fn not in of and cls not in UNCHECKED:
                 regressions.append(f'{path} {fn}: {cls}')
+            elif fn in of and of[fn] != cls:
+                print(f'changed {path} {fn}: {of[fn]} -> {cls}')
         for fn in of:
             if fn not in nf:
                 print(f'fixed {path} {fn}')
