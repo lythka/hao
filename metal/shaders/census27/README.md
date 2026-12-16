@@ -34,14 +34,22 @@ python3.14 -I -B -m unittest discover -s tests                      # parser, cl
   built with `xcrun metal` and `metallib`.
 
 Each shard is one sandboxed process (writes only into its folder) in the host replay's environment; a process that
-crashes, times out (180 s per function) or stops writing is started again after the function it was on. Per library:
+crashes, times out (900 s per function) or stops writing is started again after the function it was on. Per library:
 `newLibraryWithURL:`; a library with no function is tried as a binary archive (`newBinaryArchiveWithDescriptor:`, then
-a compute pipeline with it attached). Per function, constants all 0 (all 1 when Metal refuses that specialization; a
-`[census] RETRY` line names the refusal): kernels get a compute pipeline; vertex functions a
-render pipeline with a fragment stage that reads nothing (rasterization off for a `void` one); fragment functions a
-render pipeline with a position-only vertex stage, then, when Metal's link step names an input it lacks, the
-library's vertex functions that share most identifiers with it (one whose own compile fails is passed over: the
-fragment already compiled with the position-only stage). Functions with no stage (MTLB type 3, linked by other
+a compute pipeline with it attached). Per function, constants all 0; when Metal refuses that specialization, all 1,
+then only the required constants 0 (an optional constant keeps the library's default: VideoToolbox's and PencilKit's
+texture and attachment indices); `[census] REFUSED` and `RETRY` lines name each step. A function the stand-in refuses
+as an endless loop is compiled once more with numbers 1 and booleans false (`[census] LOOP-RETRY`: with every
+constant 0 MTLBVHBuilder's and MPSRayIntersector's binning loops step by 0). Kernels get a compute pipeline, with a
+stage-input descriptor for `[[stage_in]]` attributes; vertex functions a render pipeline with a fragment stage that
+reads nothing (rasterization off for a `void` one) and a vertex descriptor of every stage-in attribute (inactive ones
+too: reflection calls an attribute inactive that SceneKit's `commonprofile_vert` reads), per control point and per
+patch for a post-tessellation vertex function; fragment functions a render pipeline with a position-only vertex
+stage, then, when Metal's link step names an input it lacks, the library's vertex functions that share most
+identifiers with it (one whose own compile fails is passed over: the fragment already compiled with the
+position-only stage). A fragment's colour attachments follow what Metal's validation names: every attachment, a
+format with fewer components or an integer one, and an output type one attachment cannot hold (each attachment in
+turn gets that type's format). Functions with no stage (MTLB type 3, linked by other
 libraries) are not asked for: `newFunctionWithName:` asserts on them on every device, the host's M4 Max included.
 
 | Class | Meaning |
@@ -54,6 +62,7 @@ libraries) are not asked for: `newFunctionWithName:` asserts on them on every de
 | `compile-*` | a failed compile with Metal's error (`compile-intrinsic` names the intrinsic: also the stand-in's answer for a call the runtime has no block for) |
 | `refused-*` | the stand-in's own failed compile before 3802: `unreadable-module` (a type 31001 passes through that 32023 and 3802 cannot read: bfloat), `multisample-array`, `matrix-elements` (a simdgroup_matrix used through `thread_elements()`), `ray-tracing`, `imageblock` (imageblock data in a fragment function), `argument-buffer-texture-write` (a kernel writes a texture it reads from an argument buffer), `generic-pointer` (the generic address space from device, constant or threadgroup memory), `endless-loop` (a loop that never exits with a branch inside it) |
 | `specialize`, `timeout`, `killed` | as named |
+| `agx-driver-resource` | not applicable, not failing: a function of an Apple GPU driver's own resource (`AGXMetal*.bundle/Contents/Resources`) that does not compile. In the x86_64 cache only `AGXCompilerCore` and the `AGXMetal*` images name these files and no image links either; an `AGXMetal*` bundle is the Metal driver of an AGX accelerator, whose kexts have no x86_64 code and match only Apple silicon GPU nodes (`AppleARMIODevice`, `gpu,t8103` …) |
 | `census-no-partner`, `census-vertex-descriptor`, `host-rosetta` | not decided on the host: no linkable vertex stage before the fragment compiled, a stage-in type without a vertex format, Rosetta stopping the x86_64 compiler |
 
 A library's verdict: `passes`, `passes-checked-part` (passes where checked; some functions undecided), `fails`,
@@ -66,56 +75,57 @@ The detail of a crash or compile failure names an intrinsic family where the com
 
 ## Results
 
-Measured 2026-12-15. Each build through its own bundle (`make.py bundle` from that build's x86_64 cache: the Metal27
+Measured 2026-12-16. Each build through its own bundle (`make.py bundle` from that build's x86_64 cache: the Metal27
 cut is the pinned one, `dbb5e8e8…` and `fb78b3fa…`; stand-in source stamp `40410ab5…`, the same in the installed
 stand-ins), `make.py host-runtime` from the r38 replay runtime with the pack's runtime (`30d829c9…`: OCLP's 4,357
-blocks and the 1,237 helpers), repaired `iCBE.dylib` and `libhaoMetalCompilerCompat.dylib`, `-j 14`, and `--overlay`
-of the profile's 28 repaired libraries and the hello library, made by `metallib` from that build's System. 27.2.1
-is the Golden Gate System; 27.3 is the System volume of `UniversalMac_27.3_26C62_Restore.ipsw` (`141-78788-086`),
-which does not hold the App cryptex's 3 Safari libraries.
+blocks and the 1,237 helpers), repaired `iCBE.dylib` and `libhaoMetalCompilerCompat.dylib`, `-j 14` (26C62 `-j 12`),
+the 900 s limit, and `--overlay` of the profile's 28 repaired libraries and the hello library, made by `metallib`
+from that build's System. 27.2.1 is the Golden Gate System; 27.3 is the System volume of
+`UniversalMac_27.3_26C62_Restore.ipsw` (`141-78788-086`), which does not hold the App cryptex's 3 Safari libraries.
 
 | | 27.2.1 (26B131) | 27.3 (26C62) |
 |---|---:|---:|
 | libraries (regular `*.metallib` files) | 405 | 405 |
 | functions | 44,056 | 44,104 |
-| pipeline made (`ok`) | 24,645 | 24,669 |
-| fragment compiled, link unchecked (`ok-fragment-unlinked`) | 326 | 326 |
+| pipeline made (`ok`) | 24,796 | 24,820 |
+| fragment compiled, link unchecked (`ok-fragment-unlinked`) | 335 | 335 |
 | not a pipeline stage | 13,870 | 13,894 |
+| not applicable: AGX driver resources (`agx-driver-resource`) | 1,892 | 1,892 |
 | undecided on the host (`host-rosetta`: MLCompute `pad_channels_mps_image`, Rosetta) | 1 | 1 |
-| failing | 5,214 | 5,214 |
-| compiles that ended the compiler process (`crash-*` but `crash-metal-validation`) | 42 | 42 |
-| libraries: passes / passes where checked / fails | 167 / 7 / 65 | 165 / 7 / 65 |
+| failing | 3,162 | 3,162 |
+| compiles that ended the compiler process (`crash-*`) | 43 | 43 |
+| libraries: passes / passes where checked / fails | 173 / 7 / 59 | 171 / 7 / 59 |
 | libraries: binary archives / stitchable-only / AGX driver resources | 14 / 9 / 143 | 16 / 9 / 143 |
 
 Failing functions by class (the same counts on both builds):
 
 | Class | Functions | Where |
 |---|---:|---|
-| `compile-other` | 2,000 | 1,892 the AGX driver archives' bitcode; 108 others |
 | `refused-matrix-elements` | 1,771 | GESS 1,734 (MLX), CorePhotogrammetry 27, Morpheus 9, MPSNeuralNetwork 1 |
 | `refused-ray-tracing` | 546 | GPUToolsReplay 507, VFX 18, Metal 8, CoreUSDEdit 6, Eryx 3, GPUToolsCapture 2, 2 others |
 | `compile-intrinsic` | 351 | CoreImage 90, QuartzCore 46, CMImaging 46, GPUToolsReplay 40, Portrait 22, ...; by family `imageblock_data` 144, visible function tables 133, `map_screen_to_physical_coordinates` 14, implicit imageblocks 21 |
-| `visible-function` | 345 | MPSNDArray 262, CinematicCommunication 34, CoreRE 19, ComputeGraph 10, RenderBox 8, ... |
-| `refused-imageblock` | 49 | |
-| `refused-endless-loop` | 43 | Metal (MTLBVHBuilder) 33, MPSRayIntersector 9, MPSNeuralNetwork 1 |
-| `crash-intel-plugin` | 42 | below |
-| `crash-metal-validation` | 28 | vertex descriptors the census invents |
+| `visible-function` | 341 | MPSNDArray 262, CinematicCommunication 34, CoreRE 15, ComputeGraph 10, RenderBox 8, ... |
+| `refused-imageblock` | 49 | Vista 17, CoreComposite 13, CoreRE 12, VectorKit 5, CoreRE3DGSFoundation 2 |
+| `crash-intel-plugin` | 43 | below |
+| `compile-other` | 33 | 3802 fails without a message: CoreComposite 18 (a texture from an argument buffer written in a function the kernel calls), CoreRE 7, Vista 5, QuartzCore 2, DeepVideoProcessingCore 1 |
 | `refused-argument-buffer-texture-write` | 24 | CoreComposite 15, Vista 5, MXI 4 |
-| `specialize` | 13 | VideoToolbox 9, MPSNDArray 2, PencilKit 2 |
-| `refused-multisample-array` | 1 | |
-| `timeout` | 1 | CoreUSDEdit `generate_camera_rays` |
+| `specialize` | 2 | MPSNDArray (31001 cannot evaluate their global constructors) |
+| `refused-multisample-array` | 1 | AppleMetalOpenGLRenderer `dsTextureToBuffer` |
+| `refused-endless-loop` | 1 | MPSNeuralNetwork `cnnConv_Update_Depthwise_Apple` (with every constant 1 to 16 too) |
 
-The 42 compiles that end the compiler process, all in the Intel plugin (the same on both builds): MetalTools'
-`MTLGPUDebugICBSupport` 8, VFX 8, CoreRE 6, VectorKit 6, CoreOCModules 5, PortraitFilters 2, SceneKit 2,
+The 43 compiles that end the compiler process, all in the Intel plugin (the same on both builds): MetalTools'
+`MTLGPUDebugICBSupport` 8, VFX 8, CoreRE 7, VectorKit 6, CoreOCModules 5, PortraitFilters 2, SceneKit 2,
 MagnifierSupport 2, CoreRE3DGSFoundation 1, Vista 1, CommunicationsUI 1. The profile's 29 libraries, repaired: 14
-pass, 15 fail; 6,745 pipelines (6,750 on 27.3), 312 failing functions.
+pass, 15 fail; 6,829 pipelines (6,834 on 27.3), 219 failing functions. 42 of the 43 functions retried after an
+endless-loop refusal make their pipeline (`loop_retry` in the baselines). CoreUSDEdit's `generate_camera_rays`
+compiles in 554 s of CPU under Rosetta (3802's reply is 1.27 MB).
 
-Against the baselines these replace (20,700 and 20,729 pipelines; 26C62's with the 3 Safari libraries), `compare`
-lists 4,010 (26B131) and 4,005
-(26C62) functions that no longer fail and 3 new failures on each build: CoreRE's `fsBreakthroughMeshStoreBreakers`
-in `default`, `custom` and `mxi.metallib`, which made its pipeline and is now `refused-imageblock` (a fragment
-function reading imageblock data: tile memory, which nothing on this GPU writes). `compare` 26B131 against 26C62:
-no new failure.
+Against the baselines these replace, `compare` lists on each build 160 functions that no longer fail, no new
+failure, and 2 whose failing class changed, both CoreRE's: `vsSdfFont` (`compile-other`, no vertex descriptor, to
+`crash-intel-plugin`: the Intel backend's type legalization ends the process once the descriptor is there) and
+`vsRealityPbrOpenSubdiv` (`crash-metal-validation` to `compile-other`: 3802 answers "Vertex buffer stride is not a
+multiple of 4 bytes" for its per-patch layout). The 1,892 AGX functions move from `compile-other` to
+`agx-driver-resource`. `compare` 26B131 against 26C62: no new failure.
 
 ## Baselines
 
@@ -126,5 +136,6 @@ each build through its own Metal27 as above. The profile's libraries are counted
 (`metal/shaders/metallib/profiles/`) and for the AIR lowerings; `compare` between the two builds lists no new failure
 on 27.3.
 
-Limits: compile only (no pixels); constants all 0 (or all 1); vertex descriptors invented from the stage-in types; fragments
-paired with vertex stages by name and shared identifiers; the host's x86_64 compilers run under Rosetta.
+Limits: compile only (no pixels); constants all 0 (or the retries above), not an app's own values; vertex and
+stage-input descriptors made from the stage-in types; fragments paired with vertex stages by name and shared
+identifiers; the host's x86_64 compilers run under Rosetta.

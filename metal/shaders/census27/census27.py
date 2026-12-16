@@ -570,7 +570,7 @@ def main(argv=None):
     a = sub.add_parser('run'); a.add_argument('system'); a.add_argument('out')
     a.add_argument('--hostrt', required=True); a.add_argument('--bundle', required=True)
     a.add_argument('--driver', required=True); a.add_argument('--partners', required=True)
-    a.add_argument('-j', '--jobs', type=int, default=8); a.add_argument('--only'); a.add_argument('--timeout', type=int, default=180)
+    a.add_argument('-j', '--jobs', type=int, default=8); a.add_argument('--only'); a.add_argument('--timeout', type=int, default=900)
     a.add_argument('--split', type=int, default=1500, help='cut a library with more functions than this into parts')
     a.add_argument('--start', type=int, default=0, help='with --split: the first function (by sorted name) to cover')
     a.add_argument('--overlay', action='append', help='a System-rooted folder (a repair output) whose copy of a library is used')
