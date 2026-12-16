@@ -2,11 +2,16 @@
 // sandbox, entered as the service enters it (MTLCompilerService<…>::initializeSandbox: user-dir suffix
 // "com.apple.MTLCompilerService", _TMPDIR = realpath of DARWIN_USER_TEMP_DIR, the named profile
 // com.apple.MTLCompilerService). Prints one line per step; stores one entry under a key made from TAG, reads it back,
-// and removes it again (nothing is left behind).
-//   sandbox_probe TAG
+// and removes it again (nothing is left behind). Then, for each PATH, what the service can do with that file:
+// "load PATH: open ok|<error>, cache yes|no, dlopen loaded|<dlerror>" (cache: the path is an image of the process's
+// dyld shared cache, so dlopen opens no file).
+//   sandbox_probe TAG [PATH...]
 // Exit 0: every step as expected; 1: a step failed; 2: the sandbox could not be entered.
+#include <dlfcn.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <limits.h>
+#include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -16,11 +21,12 @@
 #include "../src/replycache.h"
 
 extern int _set_user_dir_suffix(const char *);
+extern bool _dyld_shared_cache_contains_path(const char *);
 extern int sandbox_init_with_parameters(const char *profile, uint64_t flags, const char *const parameters[], char **err);
 #define SANDBOX_NAMED 1
 
 int main(int argc, char **argv) {
-  if (argc != 2) return 2;
+  if (argc < 2) return 2;
   char tmp[PATH_MAX], real[PATH_MAX], cache[PATH_MAX], p[PATH_MAX + 64];
   if (!_set_user_dir_suffix("com.apple.MTLCompilerService") || !confstr(_CS_DARWIN_USER_TEMP_DIR, tmp, sizeof tmp)) return 2;
   if ((mkdir(tmp, 0700) && errno != EEXIST) || !realpath(tmp, real)) return 2;
@@ -55,5 +61,12 @@ int main(int argc, char **argv) {
   snprintf(p, sizeof p, "%sreplies", root); rmdir(p);
   snprintf(p, sizeof p, "%s", root); rmdir(p);
   printf("remove %s\n", removed ? "ok" : strerror(errno));
+  for (int a = 2; a < argc; a++) {
+    int fd = open(argv[a], O_RDONLY | O_CLOEXEC), was = errno;
+    if (fd >= 0) close(fd);
+    void *h = dlopen(argv[a], RTLD_NOW | RTLD_LOCAL);
+    printf("load %s: open %s, cache %s, dlopen %s\n", argv[a], fd >= 0 ? "ok" : strerror(was),
+           _dyld_shared_cache_contains_path(argv[a]) ? "yes" : "no", h ? "loaded" : dlerror());
+  }
   return bad || !removed;
 }

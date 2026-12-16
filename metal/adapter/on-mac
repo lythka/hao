@@ -6,7 +6,8 @@
       the cut's check). DIR is a pinned build's x86_64 dyld cache folder (27.2.1 26B131 or 27.3 26C62:
       System/Library/dyld of its Rosetta cryptex, mounted read-only); the build is the cache's (its UUID). Makes
       root/System/Library/Frameworks/Metal.framework/Versions/A/Metal (Metal27: that build's Metal cut from the cache
-      by release/host-tools/cache-dylib, LC_REEXPORT_DYLIB of /usr/lib/libHaoMetalShim.dylib added, signed ad hoc)
+      by release/host-tools/cache-dylib, LC_REEXPORT_DYLIB of the shim beside it, Metal.framework/Versions/A/
+      libHaoMetal.dylib, added, signed ad hoc)
       and work/Metal27.report.json (cache-dylib's report).
 
 Python and macOS's codesign only: no compiler, no developer tools. The same steps as make.py installed (cut_metal),

@@ -138,6 +138,12 @@ class AddReexport(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 ADD_REEXPORT['main'](str(out), str(Path(t, 'x')), '@loader_path/y.dylib')
 
+    def test_installed_name_fits_the_cuts_header_room(self):
+        # both pinned cuts have 112 bytes after their load commands (cache-dylib's report, header_room): the command
+        # naming the installed shim and codesign's LC_CODE_SIGNATURE (16) must fit
+        body = 24 + len(MAKE['SHIM_INSTALLED']) + 1
+        self.assertLessEqual(body + -body % 8 + 16, 112)
+
 
 class CheckRecord(unittest.TestCase):
     def test_disassembly_is_counted_not_kept(self):

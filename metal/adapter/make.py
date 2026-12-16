@@ -165,11 +165,13 @@ def template_bytes():
     return bytes.fromhex(t['framing_hex']) + bytes(t['placeholder_module_size'])
 
 
-# The shim's name: beside Metal for the test bundle (DYLD_FRAMEWORK_PATH); an absolute path for the installed build,
-# whose Metal and shim the shared-cache fold takes in (a cache image's install name and its dependencies are absolute
-# paths). /usr/lib: the cut's header padding has room for a load command naming this path, not one under Metal.framework.
+# The shim's name: beside Metal for the test bundle (DYLD_FRAMEWORK_PATH); for the installed build an absolute path
+# beside Metal27, in Metal.framework/Versions/A. Every process that loads Metal27 reads and maps that folder, 27's own
+# MTLCompilerService profile among them (it reads all of /System and maps /System/Library; it neither reads nor maps
+# /usr/lib). The name is short because the cut's header padding (112 bytes) holds the load command (96 bytes for a
+# path of at most 71) and codesign's LC_CODE_SIGNATURE (16); libHaoMetalShim.dylib there would be 8 bytes too long.
 SHIM_BUNDLE = '@loader_path/libHaoMetalShim.dylib'
-SHIM_INSTALLED = '/usr/lib/libHaoMetalShim.dylib'
+SHIM_INSTALLED = METAL + '/libHaoMetal.dylib'
 
 
 def macho_uuid(path):
@@ -402,7 +404,7 @@ def build_bundle(out, cache, metalold, template=None, tar=False, psp=None):
 # (the shim before the Metal that re-exports it, the stand-ins before the Metal that opens them).
 INSTALLED = ['System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler',
              'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler',
-             'usr/lib/libHaoMetalShim.dylib',
+             SHIM_INSTALLED.lstrip('/'),
              'System/Library/Frameworks/Metal.framework/Versions/A/Metal']
 
 

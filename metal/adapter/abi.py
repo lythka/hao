@@ -571,7 +571,7 @@ def protocol_gaps(rows, metal27):
             who = cache[off]
         elif 'MTLDriver.bundle/' in img:
             who = 'driver'
-        elif 'libHaoMetalShim' in img:
+        elif 'libHaoMetal' in img:                  # the bundle's libHaoMetalShim.dylib, the installed libHaoMetal.dylib
             who = 'shim'
         else:
             who = 'other'

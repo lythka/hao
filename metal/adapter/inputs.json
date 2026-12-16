@@ -21,7 +21,7 @@
     "cut_uuid": "0A0F6749-E0A1-537B-0D25-5DE38A00D8E1",
     "is_internal_build_offset": "0x1a72d8",
     "installed": {
-      "root/System/Library/Frameworks/Metal.framework/Versions/A/Metal": "0578fc1a3ed7ac19c1d5cec037dbc5a5a01ad2b2a58cd0aa61f68f124884fc91",
+      "root/System/Library/Frameworks/Metal.framework/Versions/A/Metal": "42a1e514e3102d2c4968e362a11eeaa1b816331823800e81037cf280a9260dcf",
       "work/Metal27.report.json": "c29369ca475d0f1c24960afdcb56ba276c45e096f2540838f53073d6de8cad93"
     }
   },
@@ -49,7 +49,7 @@
         "cut_uuid": "0C728E18-1FC9-E791-6DB5-B7B9C1E23906",
         "is_internal_build_offset": "0x1a7304",
         "installed": {
-          "root/System/Library/Frameworks/Metal.framework/Versions/A/Metal": "a2b8142254cbbf70b11a73972455fa11caeff1c59343f301c10569998fdddec0",
+          "root/System/Library/Frameworks/Metal.framework/Versions/A/Metal": "f046b091a84433afd5b6a29e0cf2975d521f56987c1d628e198870170e63519e",
           "work/Metal27.report.json": "97c888c0dbe36a44c6f548606acf8d6bff306eafb39a3706f3a617a006ab96ef"
         }
       }

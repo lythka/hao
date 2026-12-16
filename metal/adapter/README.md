@@ -10,8 +10,9 @@ picked by the cache's UUID, and one shim (byte-identical from either build) serv
 pack `metal27`, never detected, in no set; v0.0.1 ships on OCLP's Metal). Its first boots as the system's Metal
 (2026-11-30) aborted WindowServer in 27's type-15 reply handler; the stand-in now gives 31001 the specialized name
 (below), which the host replay shows fixed. The installed build's
-shim is `/usr/lib/libHaoMetalShim.dylib` (Metal27 re-exports it by that absolute path, so the shared-cache fold can
-take both in), weakly loads the Live Text runtime, and the stand-in binds metal-compiler-compat's repairs into 3802
+shim is `/System/Library/Frameworks/Metal.framework/Versions/A/libHaoMetal.dylib`, beside Metal27, which re-exports it
+by that absolute path (every Metal client reads and maps that folder, 27's own compiler service among them: Compiler-service
+sandbox, below); it weakly loads the Live Text runtime, and the stand-in binds metal-compiler-compat's repairs into 3802
 (`attach_compat`). Before that: **a test bundle, and a dev-only installed trial.** The test bundle loads 27's Metal with `DYLD_FRAMEWORK_PATH`
 inside a sandboxed test process; nothing on the system is changed. Compute is proven on the target (r2); render
 aborted on the target in r3 (27's reflection reader, reached through the image's `libmetal-framebuffer` hook); r4
@@ -23,7 +24,7 @@ installs them.
 | Piece | Source | What |
 |---|---|---|
 | Metal27 | (input) | 27's own x86_64 Metal, cut from a pinned build's Rosetta dyld cache (26B131 or 26C62) with [src/host-tools/cache-dylib](../../host-tools/cache-dylib/README.md), under Apple's install name, plus `LC_REEXPORT_DYLIB` of the shim ([src/add_reexport.py](src/add_reexport.py)) |
-| `libHaoMetalShim.dylib` | [src/shim.c](src/shim.c), [src/selectors.m](src/selectors.m), [src/ivars.inc](src/ivars.inc), `layouts.inc` (generated at build) | the 72 ivar offsets and 31 superclasses the pinned OCLP drivers and compilers bind from Metal (Driver ABI, below); a `copyAndNullifyRefsInDescriptor` stub; the `isInternalBuild` flip; the private descriptor structs a driver reads, in the layout of the Metal it was built for (MetalOld 306 for the HD 4000 driver, Metal 263.8 for OCLP's 12.5 drivers), picked by the calling driver's image; the selectors 27's Metal sends to the driver's objects that the driver does not answer (Selectors, below) |
+| `libHaoMetalShim.dylib` (installed: `libHaoMetal.dylib`) | [src/shim.c](src/shim.c), [src/selectors.m](src/selectors.m), [src/ivars.inc](src/ivars.inc), `layouts.inc` (generated at build) | the 72 ivar offsets and 31 superclasses the pinned OCLP drivers and compilers bind from Metal (Driver ABI, below); a `copyAndNullifyRefsInDescriptor` stub; the `isInternalBuild` flip; the private descriptor structs a driver reads, in the layout of the Metal it was built for (MetalOld 306 for the HD 4000 driver, Metal 263.8 for OCLP's 12.5 drivers), picked by the calling driver's image; the selectors 27's Metal sends to the driver's objects that the driver does not answer (Selectors, below) |
 | compiler stand-in | [src/standin.c](src/standin.c), [src/airpass.c](src/airpass.c) | `MTLCompiler.framework/Versions/{32023,32024}/MTLCompiler`, the in-process compiler 27's Metal `dlopen`s; routes every request to OCLP's 31001 and 3802, translating 27's AIR forms the legacy compilers cannot take |
 | test program | [src/test.m](src/test.m), [src/kernels.metal](src/kernels.metal), [src/render.metal](src/render.metal) | one compute kernel checked against a CPU reference, or one offscreen draw read back pixel by pixel |
 | `q2log.dylib` | [src/q2log.c](src/q2log.c) | passive: echoes LLVM/MTLCompiler `os_log` faults to stderr, private strings included |
@@ -601,12 +602,12 @@ the same cut, re-export and ad hoc signature as `make.py installed` (`cut_metal`
 `codesign` only (the UUID is read in Python; `adhoc_sign.py` makes the signature's size the same on any macOS). It
 picks the build by the cache's UUID, skips `check.py` (developer tools), checks the cut against the build's
 `cut_sha256` and each file against the build's `installed` pins in `inputs.json`, and writes nothing on a mismatch.
-Both builds' files come out with their pinned hashes (26B131 Metal `0578fc1a…`, 26C62 `a2b81422…`).
+Both builds' files come out with their pinned hashes (26B131 Metal `42a1e514…`, 26C62 `f046b091…`).
 
 | System file | What |
 |---|---|
-| `Frameworks/Metal.framework/Versions/A/Metal` | Metal27: the bundle's file byte for byte (`e0d38ca0…`, the one r2–r4 ran), over OCLP's wrapper |
-| `Frameworks/Metal.framework/Versions/A/libHaoMetalShim.dylib` | the shim, installed build (`-DHAO_METAL27_INSTALLED`) |
+| `Frameworks/Metal.framework/Versions/A/Metal` | Metal27: the bundle's cut, re-exporting the installed shim by its absolute path, over OCLP's wrapper |
+| `Frameworks/Metal.framework/Versions/A/libHaoMetal.dylib` | the shim, installed build (`-DHAO_METAL27_INSTALLED`); the same file from either build |
 | `PrivateFrameworks/MTLCompiler.framework/Versions/{32023,32024}/MTLCompiler` | the stand-in, installed build (`-DHAO_STANDIN_INSTALLED`) |
 
 Metal and both MTLCompiler paths are images of the x86_64 dyld cache. On the image dyld loads the file at such a
@@ -630,6 +631,13 @@ empty, so the built-in template): `add1`, `saxpy_long_name`, `source`, `render-c
 `render-source` give their pipeline as r4 did; no `[shim]` or `[standin]` line in any log; every type-1, type-7,
 spliced and 31001 reply dump byte-identical to r4's (type 13 differs only in the run's folder paths); reflection
 lines identical.
+
+Host replay of each build's installed files (2026-12-15: Metal27, the shim found by its leaf name through
+`DYLD_LIBRARY_PATH`, the stand-ins, in a copy of that build's bundle; the host runtime's driver bundle also under its
+`root/System/Library/Extensions`, where 27's Metal checks the plugin path): 21 cases (compute, render, both targets,
+reflection, function constants, CoreDisplay, stitching, linked functions, device info) give the same results as the
+bundle on 26B131 and 26C62, 19 of them COMPILE-OK or PASS; `source` and `render-source` end in the runtime's lazy
+GPUCompiler link (`__clang_metalfe_GPUCompiler_linkToBufferWrapper`) with the bundle too.
 
 ## Compile-reply cache and seed
 
@@ -706,7 +714,8 @@ readdir, lstat and unlink work; `kern.osversion`, `mmap`/`mprotect`/`munmap` of 
 | 31001's module cache (source requests) | 27's `-fmodules-cache-path`, the client's folder | allowed by the client's token (the installed build used to move it to the cache root: denied) |
 | switches | `lstat` in `/private/var/db/hao` | allowed (metadata) |
 | dumps, unrecognised stitching requests | trigger folder, then `DARWIN_USER_TEMP_DIR`, then `/private/var/tmp` | the temporary folder is allowed |
-| `/usr/lib/libHaoMetalShim.dylib` | both MTLCompilers link Metal, and Metal27 re-exports the shim from `/usr/lib` | **denied** unless dyld takes the shim from its shared cache: then no compiler loads and the stand-in ends the service. Not a stand-in fix: the shim belongs under `/System/Library` for this profile (its path is also in `producers/inputs/metal27` and the pins) |
+| the shim, `Metal.framework/Versions/A/libHaoMetal.dylib` | both MTLCompilers link Metal, which re-exports the shim | allowed (read: `/System`; mapped: `/System/Library`). Measured: an on-disk dylib at the same place in another framework (`CreateML.framework/Versions/A/CreateML`) loads, arm64 and x86_64 ([tests/test_installed.py](tests/test_installed.py) `ShimInTheCompilerService`) |
+| a dylib under `/usr/lib` (where the shim was) | read, mapped | denied: `libLeaksAtExit.dylib`, `libgmalloc.dylib` "file system sandbox blocked open()"; with the shim there no compiler would load |
 | the shim's weak `/usr/lib/hao-live-text/LiveText.dylib` | weak load | denied; a weak load, nothing in the service uses it |
 | `open_31001`'s retry with cwd `/` | `chdir` | denied; only reached when the first `dlopen` fails, which the pack's absolute helper path prevents |
 | Intel plugin's preferences | domain `com.apple.MTLIntelCompiler` (shader dumps) | not in the profile's domains: no value, the plugin's default (no dumps) |

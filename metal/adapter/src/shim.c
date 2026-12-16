@@ -1,4 +1,5 @@
-// libHaoMetalShim.dylib (x86_64): what OCLP's MTL drivers need from macOS 27's Metal besides what it exports. Metal27
+// libHaoMetalShim.dylib (installed: Metal.framework/Versions/A/libHaoMetal.dylib; x86_64): what OCLP's MTL drivers
+// need from macOS 27's Metal besides what it exports. Metal27
 // (27's own x86_64 Metal, cut from a pinned build's cache: 27.2.1 26B131 or 27.3 26C62) re-exports this dylib
 // (LC_REEXPORT_DYLIB), so OCLP's driver, which links /System/.../Metal, resolves through it unchanged.
 //   - the ivar offsets the pinned drivers and OCLP's 31001 MTLCompiler bind (ivars.inc, generated from their binds:
