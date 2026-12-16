@@ -24,6 +24,11 @@ Families:
   waits        atomic notify (one, all) and yield_simdgroup: no-ops (no wait is implemented, so nothing waits)
   texture LOD  calculate_{clamped,unclamped}_lod for the 9 shapes, from the fragment derivatives and the texture's
                size (LOD_SHAPES)
+  positions    thread positions in function form: get_{local_size,group_id}.i16, thread_index_in_simdgroup,
+               simdgroup_index_in_threadgroup, simdgroups_per_threadgroup, local_linear_id (i16, i32),
+               get_simdgroup_size.i32
+  bits         extract_bits and insert_bits on 64-bit integers (signed and unsigned)
+  packed       unpack.unorm.rg11b10f and unpack.unorm.rgb9e5 (float3, half3)
 """
 import re
 
@@ -556,6 +561,153 @@ def math():
     return out
 
 
+LOCAL_ID = 'declare i32 @llvm.igil.get.local.id(i32) nounwind readnone'
+LOCAL_SIZE = 'declare i32 @llvm.igil.get.local.size(i32) nounwind readnone'
+GROUP_ID = 'declare i32 @llvm.igil.get.group.id(i32) nounwind readnone'
+
+
+def positions():
+    """Thread positions in function form (27's toolchain calls these where a kernel's position attributes reach
+    another function): air.get_{local_size,group_id}.i16(i16 dim), and the no-operand thread_index_in_simdgroup,
+    simdgroup_index_in_threadgroup, simdgroups_per_threadgroup, local_linear_id (i16, i32) and simdgroup_size.i32.
+    The Intel intrinsics OCLP's blocks use (air_get_sub_group_id, air_get_num_sub_groups): a dimension other than
+    0-2 gives 1 for a size and 0 for a position, as OCLP's i32 blocks do."""
+    out = {}
+    for name, intrinsic, default in (('local_size', 'local.size', 1), ('group_id', 'group.id', 0)):
+        b = Body()
+        b.emit('%d = zext i16 %dim to i32')
+        b.emit(f'%x = call i32 @llvm.igil.get.{intrinsic}(i32 0)')
+        b.emit(f'%y = call i32 @llvm.igil.get.{intrinsic}(i32 1)')
+        b.emit(f'%z = call i32 @llvm.igil.get.{intrinsic}(i32 2)')
+        b.emit('%is0 = icmp eq i32 %d, 0')
+        b.emit('%is1 = icmp eq i32 %d, 1')
+        b.emit('%is2 = icmp eq i32 %d, 2')
+        b.emit(f'%v2 = select i1 %is2, i32 %z, i32 {default}')
+        b.emit('%v1 = select i1 %is1, i32 %y, i32 %v2')
+        b.emit('%v0 = select i1 %is0, i32 %x, i32 %v1')
+        b.emit('%r = trunc i32 %v0 to i16')
+        b.emit('ret i16 %r')
+        sym = f'air_get_{name}_i16'
+        out[sym] = function('i16', sym, 'i16 %dim', b, [LOCAL_SIZE if intrinsic == 'local.size' else GROUP_ID],
+                            'alwaysinline nounwind')
+    linear = ['%lx = call i32 @llvm.igil.get.local.id(i32 0)', '%ly = call i32 @llvm.igil.get.local.id(i32 1)',
+              '%lz = call i32 @llvm.igil.get.local.id(i32 2)', '%sx = call i32 @llvm.igil.get.local.size(i32 0)',
+              '%sy = call i32 @llvm.igil.get.local.size(i32 1)', '%sz = call i32 @llvm.igil.get.local.size(i32 2)',
+              '%zy = mul i32 %lz, %sy', '%zyy = add i32 %zy, %ly', '%row = mul i32 %zyy, %sx', '%linear = add i32 %row, %lx']
+    bodies = {
+        'thread_index_in_simdgroup': (['%v = call i32 @llvm.igil.get.simd.id()'], [LANE]),
+        'simdgroup_size': (['%v = call i32 @llvm.igil.get.simd.size()'], [SIZE]),
+        'local_linear_id': (linear + ['%v = add i32 %linear, 0'], [LOCAL_ID, LOCAL_SIZE]),
+        'simdgroup_index_in_threadgroup': (linear + ['%w = call i32 @llvm.igil.get.simd.size()', '%v = udiv i32 %linear, %w'],
+                                           [LOCAL_ID, LOCAL_SIZE, SIZE]),
+        'simdgroups_per_threadgroup': (['%sx = call i32 @llvm.igil.get.local.size(i32 0)',
+                                        '%sy = call i32 @llvm.igil.get.local.size(i32 1)',
+                                        '%sz = call i32 @llvm.igil.get.local.size(i32 2)', '%xy = mul i32 %sx, %sy',
+                                        '%n = mul i32 %xy, %sz', '%w = call i32 @llvm.igil.get.simd.size()',
+                                        '%w1 = add i32 %w, -1', '%up = add i32 %n, %w1', '%v = udiv i32 %up, %w'],
+                                       [LOCAL_SIZE, SIZE]),
+    }
+    for name, (lines, decls) in bodies.items():
+        for bits in (16, 32):
+            sym = f'air_get_{name}_i{bits}'
+            if sym == 'air_get_simdgroup_size_i16':
+                continue  # masks()
+            b = Body()
+            for l in lines:
+                b.emit(l)
+            if bits == 16:
+                b.emit('%r = trunc i32 %v to i16')
+                b.emit('ret i16 %r')
+            else:
+                b.emit('ret i32 %v')
+            out[sym] = function(f'i{bits}', sym, '', b, decls, 'alwaysinline nounwind')
+    return out
+
+
+def bits64():
+    """extract_bits and insert_bits on 64-bit integers, as OCLP's 8- to 32-bit blocks: a count of 64 is the whole value,
+    0 gives 0 (extract) or the base (insert), the offset and count are taken modulo 64; signed extract sign-extends."""
+    out = {}
+    for sign in ('u', 's'):
+        b = Body()
+        for l in ['%off = and i32 %offset, 63', '%off64 = zext i32 %off to i64', '%shifted = lshr i64 %value, %off64',
+                  '%cnt = and i32 %bits, 63', '%cnt64 = zext i32 %cnt to i64', '%one = shl i64 1, %cnt64',
+                  '%mask = add i64 %one, -1', '%field = and i64 %shifted, %mask']:
+            b.emit(l)
+        if sign == 's':  # sign-extend from bit count-1: shift left then arithmetic right by 64 - count
+            for l in ['%left = sub i64 64, %cnt64', '%leftm = and i64 %left, 63', '%up = shl i64 %field, %leftm',
+                      '%ext = ashr i64 %up, %leftm']:
+                b.emit(l)
+            last = '%ext'
+        else:
+            last = '%field'
+        for l in ['%all = icmp eq i32 %bits, 64', '%none = icmp eq i32 %cnt, 0',
+                  f'%r0 = select i1 %none, i64 0, i64 {last}', '%r = select i1 %all, i64 %value, i64 %r0', 'ret i64 %r']:
+            b.emit(l)
+        sym = f'air_extract_bits_{sign}_i64'
+        out[sym] = function('i64', sym, 'i64 %value, i32 %offset, i32 %bits', b, [], 'alwaysinline nounwind readnone')
+        b = Body()
+        for l in ['%off = and i32 %offset, 63', '%off64 = zext i32 %off to i64', '%cnt = and i32 %bits, 63',
+                  '%cnt64 = zext i32 %cnt to i64', '%one = shl i64 1, %cnt64', '%low = add i64 %one, -1',
+                  '%mask = shl i64 %low, %off64', '%keep = xor i64 %mask, -1', '%kept = and i64 %base, %keep',
+                  '%moved = shl i64 %insert, %off64', '%put = and i64 %moved, %mask', '%r0 = or i64 %kept, %put',
+                  '%all = icmp eq i32 %bits, 64', '%r = select i1 %all, i64 %insert, i64 %r0', 'ret i64 %r']:
+            b.emit(l)
+        sym = f'air_insert_bits_{sign}_i64'
+        out[sym] = function('i64', sym, 'i64 %base, i64 %insert, i32 %offset, i32 %bits', b, [],
+                            'alwaysinline nounwind readnone')
+    return out
+
+
+def packed_floats():
+    """unpack.unorm.rg11b10f and unpack.unorm.rgb9e5 (MSL's rg11b10f and rgb9e5 pixel types), as float3 and half3:
+    R in the low bits. An unsigned 11- or 10-bit float has a 5-bit exponent (bias 15) and a 6- or 5-bit mantissa
+    (exponent 0: subnormal, 31: infinity or NaN); rgb9e5 is three 9-bit mantissas with a shared 5-bit exponent:
+    m * 2^(e - 24). Every value is exact in float and in half."""
+    out = {}
+    for fmt in ('rg11b10f', 'rgb9e5'):
+        for scalar in ('float', 'half'):
+            b = Body()
+            comps = []
+            if fmt == 'rgb9e5':
+                b.emit('%e = lshr i32 %v, 27')
+                b.emit('%sexp = add i32 %e, 103')
+                b.emit('%sbits = shl i32 %sexp, 23')
+                b.emit('%scale = bitcast i32 %sbits to float')
+                for k, shift in enumerate((0, 9, 18)):
+                    b.emit(f'%s{k} = lshr i32 %v, {shift}')
+                    b.emit(f'%m{k} = and i32 %s{k}, 511')
+                    b.emit(f'%mf{k} = uitofp i32 %m{k} to float')
+                    b.emit(f'%c{k} = fmul float %mf{k}, %scale')
+                    comps.append(f'%c{k}')
+            else:
+                for k, (shift, mbits) in enumerate(((0, 6), (11, 6), (22, 5))):
+                    sub = {6: '0x3EB0000000000000', 5: '0x3EC0000000000000'}[mbits]  # 2^-20, 2^-19
+                    for l in [f'%s{k} = lshr i32 %v, {shift}', f'%m{k} = and i32 %s{k}, {(1 << mbits) - 1}',
+                              f'%x{k} = lshr i32 %s{k}, {mbits}', f'%e{k} = and i32 %x{k}, 31',
+                              f'%mf{k} = uitofp i32 %m{k} to float', f'%dn{k} = fmul float %mf{k}, {sub}',
+                              f'%be{k} = add i32 %e{k}, 112', f'%bes{k} = shl i32 %be{k}, 23', f'%bm{k} = shl i32 %m{k}, {23 - mbits}',
+                              f'%nb{k} = or i32 %bes{k}, %bm{k}', f'%nm{k} = bitcast i32 %nb{k} to float',
+                              f'%ib{k} = or i32 %bm{k}, 2139095040', f'%inf{k} = bitcast i32 %ib{k} to float',
+                              f'%isd{k} = icmp eq i32 %e{k}, 0', f'%isi{k} = icmp eq i32 %e{k}, 31',
+                              f'%y{k} = select i1 %isi{k}, float %inf{k}, float %nm{k}',
+                              f'%c{k} = select i1 %isd{k}, float %dn{k}, float %y{k}']:
+                        b.emit(l)
+                    comps.append(f'%c{k}')
+            if scalar == 'half':
+                for k in range(3):
+                    b.emit(f'%h{k} = fptrunc float {comps[k]} to half')
+                comps = [f'%h{k}' for k in range(3)]
+            vec = 'undef'
+            for k in range(3):
+                b.emit(f'%v3_{k} = insertelement <3 x {scalar}> {vec}, {scalar} {comps[k]}, i32 {k}')
+                vec = f'%v3_{k}'
+            b.emit(f'ret <3 x {scalar}> {vec}')
+            sym = f'air_unpack_unorm_{fmt}_v3f{32 if scalar == "float" else 16}'
+            out[sym] = function(f'<3 x {scalar}>', sym, 'i32 %v', b, [], 'alwaysinline nounwind readnone')
+    return out
+
+
 def spread_masks(wide):
     """(shift, mask) steps that spread the low WIDE/2 bits to the even bits (the classic Morton masks)."""
     steps, s = [], wide // 4
@@ -814,6 +966,9 @@ def sources(existing=()):
     out.update(atomics())
     out.update(lods())
     out.update(simdgroup_matrices())
+    out.update(positions())
+    out.update(bits64())
+    out.update(packed_floats())
     skip = set(existing)
     oclp = re.compile(r'air_(%s)_(?:[us]_)?v?\d*[fi]\d+$' % '|'.join(OCLP_FAMILIES))
     return {k: v for k, v in sorted(out.items()) if k not in skip and not oclp.match(k)}

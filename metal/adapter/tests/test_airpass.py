@@ -40,7 +40,7 @@ def llvm32023():
 
 
 def kernels(src):
-    return re.findall(r'^kernel void (\w+)\(', src.read_text(), re.M)
+    return re.findall(r'^(?:\[\[[^\]]*\]\] )?kernel void (\w+)\(', src.read_text(), re.M)
 
 
 def split(names):
@@ -62,9 +62,14 @@ class AirPass(unittest.TestCase):
                         str(cls.tmp / 'logging-27.air')], check=True)
         subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / 'grads.metal'), '-o', str(cls.tmp / 'grads-27.air')],
                        check=True)
-        for src in ('matrix', 'matrix_elements', 'ms_array'):
+        for src in ('matrix', 'matrix_elements', 'ms_array', 'bfloat_external', 'float_cas'):
             subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / f'{src}.metal'), '-o', str(cls.tmp / f'{src}-27.air')],
                            check=True)
+        subprocess.run(['xcrun', 'metal-as', str(HERE / 'air' / 'tg_bool.ll'), '-o', str(cls.tmp / 'tg_bool-27.air')],
+                       check=True)
+        for tag, flags in (('27', []), ('safe', ['-fmetal-math-mode=safe'])):
+            subprocess.run(['xcrun', 'metal', *flags, '-c', str(HERE / 'air' / 'bfloat.metal'), '-o',
+                            str(cls.tmp / f'bfloat-{tag}.air')], check=True)
         for src in ('reads', 'fence'):
             for tag, flags in (('27', []), ('15', ['-mmacos-version-min=15.0'])):
                 subprocess.run(['xcrun', 'metal', *flags, '-c', str(HERE / 'air' / f'{src}.metal'), '-o',
@@ -130,6 +135,95 @@ class AirPass(unittest.TestCase):
         for n in ('air.get_width_depth_2d', 'air.get_height_depth_2d', 'air.get_width_depth_cube', 'air.fast_log2.f32'):
             self.assertIn(n, got)
 
+    def text(self, path):
+        return subprocess.run(['xcrun', 'metal-objdump', '--disassemble', str(path)], capture_output=True, text=True,
+                              check=True).stdout
+
+    def test_bfloat_becomes_i16_with_float_arithmetic(self):
+        # the type keyword, not names or metadata strings (air.arg_type_name stays "bfloat")
+        keyword = re.compile(r'(?<![\w.$%@"!-])bfloat(?![\w.$"])')
+        for tag in ('27', 'safe'):
+            src, out = self.tmp / f'bfloat-{tag}.air', self.tmp / f'bfloat-{tag}x.air'
+            self.assertTrue(keyword.search(self.text(src)))
+            r = self.run_driver('rewrite', src, out)
+            self.assertEqual(r.returncode, 0, r.stderr)
+            self.assertIn("the module's bfloat, 1 max_work_group_size entry translated", r.stderr)
+            text = self.text(out)
+            code = [l for l in text.splitlines() if l.startswith(('  ', 'define', 'declare', '@', '%'))]
+            self.assertFalse([l for l in code if keyword.search(l)], tag)
+            got = self.decls(out)
+            self.assertFalse([n for n in got if 'bf16' in n], tag)
+            for n in ('air.convert.f.f32.s.i32', 'air.convert.s.i32.f.f32', 'air.convert.u.i1.f.f32',
+                      'air.convert.f.f32.f.f16', 'air.convert.f.f16.f.f32'):
+                self.assertIn(n, got)
+            self.assertNotIn('air.convert.f.v4f32.f.v4f32', got)  # bfloat4 -> float4: the widening itself
+            if tag == 'safe':
+                self.assertIn('llvm.fmuladd.f32', got)
+                self.assertIn('llvm.fmuladd.v4f32', got)
+
+    def test_max_work_group_size_is_dropped(self):
+        src = self.tmp / 'bfloat-27.air'
+        self.assertIn('!"air.max_work_group_size", i32 64', self.text(src))
+        out = self.tmp / 'bfloat-mwg.air'
+        self.assertEqual(self.run_driver('rewrite', src, out).returncode, 0)
+        text = self.text(out)
+        self.assertNotIn('air.max_work_group_size', text)
+        self.assertTrue([l for l in text.splitlines() if l.startswith('!') and '* @wg_limited, ' in l])  # still a kernel
+
+    def test_bfloat_without_a_float_version_is_refused(self):
+        r = self.run_driver('rewrite', self.tmp / 'bfloat_external-27.air', self.tmp / 'ext.air')
+        self.assertEqual(r.returncode, 5, r.stderr)
+        self.assertIn('no bfloat: no float version of _Z9ext_scaleDF16b', r.stdout)
+
+    def test_bfloat_results_match_27s_own_on_this_gpu(self):
+        tool = self.tmp / 'bfloat_gpu'
+        subprocess.run(['xcrun', 'clang', '-fobjc-arc', '-O1', '-Wall', '-framework', 'Foundation', '-framework', 'Metal',
+                        str(HERE / 'bfloat_gpu.m'), '-o', str(tool)], check=True)
+        for tag, extra in (('safe', []), ('27', ['--fast'])):
+            src, out = self.tmp / f'bfloat-{tag}.air', self.tmp / f'bfloat-{tag}g.air'
+            self.assertEqual(self.run_driver('rewrite', src, out).returncode, 0)
+            libs = []
+            for air in (src, out):
+                lib = air.with_suffix('.metallib')
+                subprocess.run(['xcrun', 'metallib', str(air), '-o', str(lib)], check=True)
+                libs.append(lib)
+            r = subprocess.run([str(tool), *map(str, libs), *extra], capture_output=True, text=True)
+            if r.returncode == 3:
+                self.skipTest('no Metal device')
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+            if tag == 'safe':  # every output bit for bit: 1,245,184 words
+                self.assertEqual(r.stdout.count(': 0 of '), 6, r.stdout)
+
+    def test_float_compare_exchange_takes_the_integer_form(self):
+        src, out = self.tmp / 'float_cas-27.air', self.tmp / 'float_cas-27x.air'
+        self.assertEqual(self.decls(src)['air.atomic.global.cmpxchg.weak.f32'][2], 2)  # float
+        r = self.run_driver('rewrite', src, out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('1 float compare-and-exchange declaration(s)', r.stderr)
+        got = self.decls(out)
+        self.assertNotIn('air.atomic.global.cmpxchg.weak.f32', got)
+        self.assertEqual(got['air.atomic.global.cmpxchg.weak.i32'], (1, 8, 8))  # i32 (i32*, i32*, i32, ...)
+        tool = self.tmp / 'cas_gpu'
+        subprocess.run(['xcrun', 'clang', '-fobjc-arc', '-O1', '-Wall', '-framework', 'Foundation', '-framework', 'Metal',
+                        str(HERE / 'cas_gpu.m'), '-o', str(tool)], check=True)
+        for air in (src, out):  # this Mac's GPU: 27's own and the translation give MSL's results
+            lib = air.with_suffix('.metallib')
+            subprocess.run(['xcrun', 'metallib', str(air), '-o', str(lib)], check=True)
+            g = subprocess.run([str(tool), str(lib)], capture_output=True, text=True)
+            if g.returncode == 3:
+                self.skipTest('no Metal device')
+            self.assertEqual(g.returncode, 0, g.stdout + g.stderr)
+
+    def test_threadgroup_i1_global_becomes_a_byte(self):
+        src, out = self.tmp / 'tg_bool-27.air', self.tmp / 'tg_bool-27x.air'
+        r = self.run_driver('rewrite', src, out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('1 threadgroup bool(s)', r.stderr)
+        text = self.text(out)
+        self.assertIn('addrspace(3) global i8 undef', text)
+        self.assertNotIn('i1 addrspace(3)*', text)
+        self.assertEqual(text.count('store i8 '), 2)
+
     def test_guard_refuses_simdgroup_matrix_elements(self):
         for src, refused in (('matrix', False), ('matrix_elements', True)):
             mod = self.tmp / f'{src}-27.air'
@@ -181,13 +275,16 @@ class HostReplay(unittest.TestCase):
         with tempfile.TemporaryDirectory(prefix='airpass-replay-') as d:
             d = Path(d)
             bad = []
-            for src in ('reads', 'fence', 'logging', 'grads', 'matrix'):
+            for src in ('reads', 'fence', 'logging', 'grads', 'matrix', 'bfloat', 'float_cas', 'tg_bool'):
                 air, lib = d / f'{src}.air', d / f'{src}.metallib'
-                subprocess.run(['xcrun', 'metal', '-fmetal-enable-logging', '-c', str(HERE / 'air' / f'{src}.metal'), '-o',
-                                str(air)], check=True)
+                if src == 'tg_bool':  # IR (the global optimizer's i1 form)
+                    subprocess.run(['xcrun', 'metal-as', str(HERE / 'air' / 'tg_bool.ll'), '-o', str(air)], check=True)
+                else:
+                    subprocess.run(['xcrun', 'metal', '-fmetal-enable-logging', '-c', str(HERE / 'air' / f'{src}.metal'),
+                                    '-o', str(air)], check=True)
                 subprocess.run(['xcrun', 'metallib', str(air), '-o', str(lib)], check=True)
                 rel = os.path.relpath(lib, bundle / 'lib')
-                for k in kernels(HERE / 'air' / f'{src}.metal') or [f'{src}-render']:
+                for k in (['tg_flag'] if src == 'tg_bool' else kernels(HERE / 'air' / f'{src}.metal')) or [f'{src}-render']:
                     case = 'render-color' if k.endswith('-render') else k  # a fragment file: tri_vertex, solid_fragment
                     r = subprocess.run([str(HERE.parent / 'host-replay.sh'), hostrt, str(bundle), str(d / 'runs'), k, case,
                                         rel, *extra], capture_output=True, text=True)

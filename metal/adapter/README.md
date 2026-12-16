@@ -80,11 +80,45 @@ installs them.
        message is dropped, as on a queue without a log state); 3802 faults on the variadic body.
      - multisample array textures: refused (a failed compile naming the function). 31001 asserts on a
        texture2d_ms_array read and 3802 cannot select a depth2d_ms_array read, in the macOS 15 target's form too.
+     - float compare-and-exchange (`atomic<float>` `compare_exchange_weak`; the global and local, weak and strong
+       declarations): OCLP's runtime blocks convert the expected and desired values to integers (`fptosi`), compare and
+       store those, and convert the old value back, so 1.5 is stored as the bits 0x00000001. MSL compares and
+       exchanges the bits. Each call becomes the i32 form on the same memory (operands and result bitcast), which
+       31001 lowers to the runtime's integer blocks. This host's GPU gives MSL's results for 27's form and the
+       translation alike (tests/cas_gpu.m: a compare-and-exchange add loop, -0.0 against +0.0, a NaN against its
+       own bits); no system library of 27.2.1 uses it.
+     - threadgroup globals of type i1: LLVM's global optimizer gives a threadgroup bool set to one value at a time
+       the type i1 with an initializer (CMImaging's `tgValid`), and the Intel backend cannot select the 1-bit store
+       ("Cannot select: store<ST1>", the process ends). Each becomes an i8 global with no initial value, as 27's
+       compiler emits an unshrunk threadgroup bool (with a constant initializer 3802's own optimizer shrinks it
+       again); stores write the zero-extended value, loads truncate.
+     - `bfloat` (MLX's, Morpheus's and MPSNDArray's kernels): 31001 passes the type through and 3802's reader ends
+       the process on it ("Invalid value"). Every bfloat becomes i16, its storage, and arithmetic on it is done in
+       float: a load widens exactly (`zext << 16`), a store rounds to nearest even (NaN kept quiet; a subnormal
+       flushed to zero when the module has `air.compile.denorms_disable`, as 27's compiler does), `fadd`, `fsub`,
+       `fmul`, `fdiv` and `fcmp` run on the widened operands (float's 24 bits round the bfloat result correctly),
+       `fneg` flips the sign bit, and a function declared with bfloat (`llvm.fmuladd.bf16`, `air.convert.*.bf16`)
+       becomes its f32 version with the operands widened and the result rounded. Anything else on a bfloat
+       (`frem`, an external function without `bf16` in its name, atomics) is refused with its reason. The module
+       is printed with 32023's LLVM, rewritten line by line and parsed again in a new context (struct names kept).
+       Results against 27's own compiler on this host's GPU ([tests/bfloat_gpu.m](tests/bfloat_gpu.m), every
+       bfloat bit pattern): 1,245,184 of 1,245,184 output words equal with `-fmetal-math-mode=safe`; in fast math
+       27's compiler contracts `a * b + c` into one rounding where the translation rounds twice (74 of 65,536).
+     - `air.max_work_group_size` (`[[max_total_threads_per_threadgroup(N)]]`, MLX and Morpheus): the Intel plugin
+       ends the process on any kernel that has it ("Encountered unsupported air.max_work_group_size", IGIL's kernel
+       metadata reader). It promises dispatches of at most N threads per threadgroup, so the kernel compiled without
+       it is correct for every such dispatch; the entry is dropped. The pipeline's `maxTotalThreadsPerThreadgroup`
+       is the HD 4000 driver's own, min(1024, SIMD width × 64), not N: the driver consults neither N nor the
+       descriptor's maximum.
+     Census of the 13 libraries that have either (GESS and CorePhotogrammetry MLX, Morpheus, MPSNDArray,
+     CoreRE3DGSFoundation, CoreOCModules; 26B131 host replay): pipelines 9,718 → 12,297; bfloat refusals 2,269 → 0,
+     max_work_group_size process ends 900 → 0; no function newly fails. 1,770 of what still fails there use
+     `simdgroup_matrix::thread_elements()` (MLX's GEMM and attention, written for 32-lane SIMD groups).
      A module with nothing to translate is passed on byte for byte. After the downgrade, every `air.*` function the
      module calls must be a block of the Intel runtime (`runtime.igil64.split`, `air.a.b` is `air_a_b`): 3802 ends
      the process on a name it cannot link ("LLVM ERROR: undefined reference"). A missing one, a module 32023's
-     reader cannot read (`bfloat`, which 31001 passes through) and a simdgroup_matrix value used other than through
-     the runtime's simdgroup_matrix blocks (`thread_elements()`) give a failed compile that names it.
+     reader cannot read and a simdgroup_matrix value used other than through the runtime's simdgroup_matrix blocks
+     (`thread_elements()`) give a failed compile that names it.
      `HAO_STANDIN_AIR=0` turns both off; `HAO_STANDIN_RUNTIME` names another runtime file (tests). The runtime
      blocks 27's AIR calls are added by [metallib's air_runtime.py](../shaders/metallib/README.md).
      Host replay (r38 runtime with the extended split, metal-compiler-compat bound), 118 probe functions of 27's
