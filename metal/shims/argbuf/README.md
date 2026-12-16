@@ -431,6 +431,11 @@ weak load).
    no first-boot trees (Setup Assistant, Language Chooser, the setup account's): those processes compile at an
    image's first boot until a harvest of that boot adds them. The 20261208 pack it replaces predates the
    `SAMPLER_NUM` fix.
+9. Visible and intersection function tables in argument buffers: `setVisibleFunctionTable(s):` and
+   `setIntersectionFunctionTable(s):` on the encoder are logged as unsupported, and nothing is written. The 3802
+   route's compiler stand-in lowers function tables passed as kernel arguments only (metal/adapter
+   `src/fnptr.c`), so a table member of an argument buffer has no lowered form either. The device's
+   `supportsFunctionPointers` YES covers tables as kernel arguments (metal/adapter README, Function pointers).
 
 ## Files
 
