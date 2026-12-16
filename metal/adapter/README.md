@@ -64,6 +64,14 @@ installs them.
      whole tail checks: an end offset pointing at the table, the table's end = its start + 8 + 36 × count, and the
      trailing length ending the blob exactly. Fragment blobs are the same for both readers and are left alone.
      `HAO_STANDIN_REFLECTION=0` turns it off (A/B).
+   - 27's serialized vertex descriptor in 3802's layout. A post-tessellation vertex function's vertex descriptor and
+     a kernel's stage-input descriptor travel in the request (header words 6/7); 27's Metal writes 16 bytes per buffer
+     layout (a fourth u32 after the stride, 0), MetalOld and 3802 12 (buffer index and step function, step rate,
+     stride). With two or more layouts 3802 read the second stride from the step rate ("Vertex buffer stride is not a
+     multiple of 4 bytes": CoreRE's vsRealityPbrOpenSubdiv, control points and per-patch data in two buffers; a kernel
+     with two stage-input buffers alike). The stand-in writes each layout in 12 bytes; the record is then MetalOld's
+     byte for byte (host control, the same pipelines). A nonzero fourth word is refused. `HAO_STANDIN_LAYOUTS=0` sends
+     27's form (A/B).
    - AIR translation and check ([src/airpass.c](src/airpass.c), with the C API of 27's own GPUCompiler 32023
      `libLLVM.dylib`). Before the downgrade, on 27's module:
      - sampler-form texture reads (since the macOS 26 target every `air.read_{texture,depth}_*` takes the builtin
@@ -131,6 +139,18 @@ installs them.
          runtime's float to 64-bit integer blocks (MagnifierSupport's person fragments, "Cannot select: shl_parts";
          kernels compile it): done on 32-bit halves; such a conversion becomes the block's own computation with that
          shift.
+       - in a fragment function, a byte store at the buffer plus a fragment input (a flat integer, `[[sample_id]]`,
+         `[[primitive_id]]`; CoreRE's fsFragmentQuery): 3802 builds the byte's compare-and-exchange loop in the
+         register holding the address, there the pixel shader's input register, which IGIL does not let it write
+         (the compile fails without a message). The input is copied first (`air.max.u.i32(q, 0)`, which LLVM does not
+         fold), so the address is a temporary (tests/bytes_gpu.m: 27's results byte for byte).
+       - refused: a sample or gather whose texel offset is known only at run time with a sampler that is not a
+         constexpr one reading one level (CoreRE's fsOverdrawHeatmap, the viewport index as offset with a mipmapped
+         sampler) whose value comes from outside the function's own arithmetic (an argument, a load, a call that is
+         not arithmetic): the sampler message takes the offset as an immediate, and the level it counts texels in is
+         the hardware's choice. An offset built from constants and loop counters alone is left to 3802, which unrolls
+         such loops into constant offsets (MPSImage, AvatarKit, VFX, MetalFX, VectorKit, Chess: 260 such functions
+         compile).
        On this Mac's GPU every probe's translation gives 27's own results byte for byte (tests/crash_gpu.m: kernels,
        and a render pass whose fragment writes a buffer; float to 64-bit conversions with values in range, where
        27's and the Intel runtime's results are defined alike; run-time offsets with a normalized linear sampler on a

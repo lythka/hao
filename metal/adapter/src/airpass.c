@@ -1655,6 +1655,10 @@ static int air_specialize_refused(int i, const uint8_t *m, size_t n, char **why)
 //     runtime blocks of float to 64-bit integer conversions (air.convert.{u,s}.{i64,vNi64}.f.{f32,f16,...}): the
 //     Intel backend cannot select it there ("Cannot select: shl_parts"; kernels compile). The shift is done on the two
 //     32-bit halves; a conversion becomes the runtime block's own computation with that shift (same results).
+//   - in a fragment function, a byte store at the buffer plus a fragment input: the input is copied first (see
+//     airc_byte_store_inputs; the Intel plugin fails the compile writing the byte through the input register).
+//   - refused: a sample or gather whose texel offset is known only at run time with any other sampler (mipmaps, or a
+//     sampler argument): the offset is an immediate of the sampler message and there is no level to count it in.
 //   - refused: a call through a function cast to another parameter list (IGIL ends the process; which argument goes
 //     to which parameter is not defined), and in a vertex or fragment function a pointer loaded from device memory
 //     (the Intel compiler has no binding for it in those stages; the argument buffer support (metal/shims/argbuf)
@@ -1674,10 +1678,11 @@ static int air_specialize_refused(int i, const uint8_t *m, size_t n, char **why)
   X(LRef, LLVMGetFirstParam, (LRef)) X(LRef, LLVMGetNextParam, (LRef)) X(LRef, LLVMIsAAllocaInst, (LRef)) \
   X(LRef, LLVMGetAllocatedType, (LRef)) X(LRef, LLVMBuildAlloca, (LRef, LRef, const char *)) \
   X(LRef, LLVMBuildInBoundsGEP2, (LRef, LRef, LRef, LRef *, unsigned, const char *)) X(unsigned, LLVMGetArrayLength, (LRef)) \
-  X(LRef, LLVMArrayType, (LRef, unsigned)) X(LRef, LLVMInt16TypeInContext, (LRef)) X(LRef, LLVMIsAGetElementPtrInst, (LRef))
+  X(LRef, LLVMArrayType, (LRef, unsigned)) X(LRef, LLVMInt16TypeInContext, (LRef)) X(LRef, LLVMIsAGetElementPtrInst, (LRef)) \
+  X(void, LLVMSetOperand, (LRef, unsigned, LRef))
 static struct { AIRC_FUNCS(AIRP_DECL) } LC;
 enum { LKC_HALF = 1, LKC_FLOAT = 2, LKC_ARRAY = 11, LINK_INTERNAL = 8, LINK_PRIVATE = 9, OPC_SHL = 20, OPC_LSHR = 21, OPC_ASHR = 22, OPC_LOAD = 27, OPC_STORE = 28,
-       OPC_BITCAST = 41, OPC_ICMP = 42, ICMP_NE_ = 33, ICMP_ULT_ = 36, FCMP_OGT_ = 2, FCMP_UNO_ = 8 };
+       OPC_GEP = 29, OPC_ZEXT = 31, OPC_SEXT = 32, OPC_BITCAST = 41, OPC_ICMP = 42, ICMP_NE_ = 33, ICMP_ULT_ = 36, FCMP_OGT_ = 2, FCMP_UNO_ = 8 };
 static int airc_llvm(void) {
   static int state;
   if (state) return state > 0 ? 0 : -1;
@@ -1839,6 +1844,54 @@ static int airc_unaligned_stores(LRef mod) {
   return done;
 }
 
+// In a fragment function, a byte store to device memory at the buffer plus a fragment input (`b[in.q] = 1` on a uchar
+// buffer, q a flat integer; [[sample_id]] and [[primitive_id]] alike): 3802 writes a byte as a compare-and-exchange
+// loop on its aligned word, and computes the word's address, the byte's shift and its mask in the register that holds
+// the address (`AND i0.x, i0.x, 0xFFFFFFFC`, then its y and w), here the pixel shader's input register; IGIL takes no
+// write to an input, and the plugin fails the compile without a message (CoreRE's fsFragmentQuery). Any arithmetic on
+// the input first (`b[in.q * 2]`, `b[in.q + 1]`, an index from the position or from memory) puts the address in a
+// temporary and compiles, as do 16- and 32-bit stores, byte loads and vertex functions (vertex_id, instance_id). So
+// the input is copied first: an index of the store's address (through GEPs and bitcasts) that is an i32 argument of
+// the function, or its zext or sext, takes air.max.u.i32(argument, 0), the same value through an operation LLVM does
+// not fold (an add of 0 is folded away again, and the address is the input once more).
+static int airc_byte_store_inputs(LRef mod) {
+  if (!L.LLVMGetNamedMetadataNumOperands(mod, "air.fragment") || L.LLVMGetNamedMetadataNumOperands(mod, "air.kernel")) return 0;
+  LRef ctx = L.LLVMGetModuleContext(mod), i32 = L.LLVMInt32TypeInContext(ctx), b = NULL, umax = NULL;
+  int done = 0;
+  AIRC_EACH_INSTRUCTION(mod, f, bb, in, next) {
+    if (L.LLVMGetInstructionOpcode(in) != OPC_STORE) continue;
+    LRef v = L.LLVMGetOperand(in, 0), p = L.LLVMGetOperand(in, 1), t = L.LLVMTypeOf(v);
+    if (L.LLVMGetTypeKind(t) != LK_INTEGER || L.LLVMGetIntTypeWidth(t) != 8 || L.LLVMGetPointerAddressSpace(L.LLVMTypeOf(p)) != 1)
+      continue;
+    for (int depth = 0; p && depth < 8; depth++) {
+      int op = L.LLVMGetInstructionOpcode(p);
+      if (op == OPC_BITCAST) { p = L.LLVMGetOperand(p, 0); continue; }
+      if (op != OPC_GEP) break;
+      for (int k = 1; k < L.LLVMGetNumOperands(p); k++) {
+        LRef at = p, x = L.LLVMGetOperand(p, (unsigned)k); unsigned slot = (unsigned)k;
+        int xop = L.LLVMGetInstructionOpcode(x);
+        if (xop == OPC_ZEXT || xop == OPC_SEXT) { at = x; slot = 0; x = L.LLVMGetOperand(x, 0); }
+        if (L.LLVMTypeOf(x) != i32) continue;
+        int arg = 0;
+        for (unsigned a = 0; a < L.LLVMCountParams(f) && !arg; a++) arg = L.LLVMGetParam(f, a) == x;
+        if (!arg) continue;
+        if (!b) {
+          LRef pt[2] = {i32, i32};
+          b = L.LLVMCreateBuilderInContext(ctx); umax = air_decl(mod, "air.max.u.i32", i32, pt, 2);
+          if (L.LLVMGlobalGetValueType(umax) != L.LLVMFunctionType(i32, pt, 2, 0)) { L.LLVMDisposeBuilder(b); return done; }
+        }
+        L.LLVMPositionBuilderBefore(b, at);
+        LRef args[2] = {x, L.LLVMConstInt(i32, 0, 0)};
+        LC.LLVMSetOperand(at, slot, L.LLVMBuildCall2(b, L.LLVMGlobalGetValueType(umax), umax, args, 2, ""));
+        done++;
+      }
+      p = L.LLVMGetOperand(p, 0);
+    }
+  }
+  if (b) L.LLVMDisposeBuilder(b);
+  return done;
+}
+
 // A sample or gather with an offset known only at run time and a constexpr sampler that reads one level: the offset
 // added to the coordinate. A constexpr sampler is a bitcast of a constant [2 x i64] global; in its first word bit 15 is
 // coord::pixel and bits 13-14 the mip filter (none 0, nearest 1, linear 2; 27's toolchain: samplers that differ in one
@@ -1878,7 +1931,9 @@ static int airc_one_level_sampler(LRef s) { return airc_one_level_sampler_r(s, 8
 // Level 0's size of the call's texture (operand 0) as a float vector of LANES, for air.sample_SHAPE / air.gather_SHAPE
 // (width, height, depth; the coordinate's lanes), or NULL for a shape without such queries.
 static LRef airc_level0_size(LRef b, LRef mod, LRef call, const char *nm, unsigned lanes) {
-  const char *sh = strchr(nm + 4, '_'), *dot = sh ? strchr(sh + 1, '.') : NULL;
+  const char *sh = strchr(nm + 4, '_'), *dot;
+  if (sh && air_prefix(sh, "_compare_")) sh += 8;  // sample_compare_depth_2d, gather_compare_...: the depth texture's shape
+  dot = sh ? strchr(sh + 1, '.') : NULL;
   if (!sh || !dot || dot - sh - 1 > 40) return NULL;
   char shape[48]; snprintf(shape, sizeof shape, "%.*s", (int)(dot - sh - 1), sh + 1);  // texture_2d, depth_2d_array, ...
   if (strstr(shape, "cube") || strstr(shape, "_ms") || (lanes == 3) != !!strstr(shape, "_3d")) return NULL;
@@ -1895,23 +1950,33 @@ static LRef airc_level0_size(LRef b, LRef mod, LRef call, const char *nm, unsign
   }
   return v;
 }
+// The coordinate and texel offset operands of an air.sample_* / air.gather_* call IN (*coord, *off; 0 when absent):
+// the coordinate is the first float vector after texture and sampler, the offset the next i32 vector of as many lanes.
+// Returns the call's name, or NULL for another instruction.
+static const char *airc_offset_operands(LRef in, unsigned *coord, unsigned *off) {
+  LRef callee = L.LLVMIsACallInst(in) ? L.LLVMGetCalledValue(in) : NULL;
+  const char *nm = callee ? air_name(callee) : "";
+  if (!air_prefix(nm, "air.sample_") && !air_prefix(nm, "air.gather_")) return NULL;
+  unsigned na = L.LLVMGetNumArgOperands(in); *coord = *off = 0;
+  for (unsigned k = 2; k < na && !*coord; k++) {
+    LRef t = L.LLVMTypeOf(L.LLVMGetOperand(in, k));
+    if (L.LLVMGetTypeKind(t) == LK_VECTOR && L.LLVMGetTypeKind(L.LLVMGetElementType(t)) == LKC_FLOAT) *coord = k;
+  }
+  for (unsigned k = *coord + 1; *coord && k < na && !*off; k++) {
+    LRef t = L.LLVMTypeOf(L.LLVMGetOperand(in, k)), ct = L.LLVMTypeOf(L.LLVMGetOperand(in, *coord));
+    if (L.LLVMGetTypeKind(t) == LK_VECTOR && L.LLVMGetVectorSize(t) == L.LLVMGetVectorSize(ct) &&
+        L.LLVMGetTypeKind(L.LLVMGetElementType(t)) == LK_INTEGER)
+      *off = k;
+  }
+  return nm;
+}
 static int airc_sample_offsets(LRef mod) {
   LRef b = NULL; int done = 0;
   AIRC_EACH_INSTRUCTION(mod, f, bb, in, next) {
-    LRef callee = L.LLVMIsACallInst(in) ? L.LLVMGetCalledValue(in) : NULL;
-    const char *nm = callee ? air_name(callee) : "";
-    if (!air_prefix(nm, "air.sample_") && !air_prefix(nm, "air.gather_")) continue;
-    unsigned na = L.LLVMGetNumArgOperands(in), coord = 0, off = 0;
-    for (unsigned k = 2; k < na && !coord; k++) {  // the coordinate: the first float vector after texture and sampler
-      LRef t = L.LLVMTypeOf(L.LLVMGetOperand(in, k));
-      if (L.LLVMGetTypeKind(t) == LK_VECTOR && L.LLVMGetTypeKind(L.LLVMGetElementType(t)) == LKC_FLOAT) coord = k;
-    }
-    for (unsigned k = coord + 1; coord && k < na && !off; k++) {  // the offset: the next i32 vector of as many lanes
-      LRef t = L.LLVMTypeOf(L.LLVMGetOperand(in, k)), ct = L.LLVMTypeOf(L.LLVMGetOperand(in, coord));
-      if (L.LLVMGetTypeKind(t) == LK_VECTOR && L.LLVMGetVectorSize(t) == L.LLVMGetVectorSize(ct) &&
-          L.LLVMGetTypeKind(L.LLVMGetElementType(t)) == LK_INTEGER)
-        off = k;
-    }
+    unsigned coord, off;
+    const char *nm = airc_offset_operands(in, &coord, &off);
+    if (!nm) continue;
+    unsigned na = L.LLVMGetNumArgOperands(in);
     LRef o = off ? L.LLVMGetOperand(in, off) : NULL;
     int mode = o && !L.LLVMIsConstant(o) ? airc_one_level_sampler(L.LLVMGetOperand(in, 1)) : 0;
     if (!mode || na > 32) continue;
@@ -1926,7 +1991,7 @@ static int airc_sample_offsets(LRef mod) {
     LRef args[32];
     for (unsigned k = 0; k < na; k++) args[k] = L.LLVMGetOperand(in, k);
     args[coord] = nc; args[off] = LC.LLVMConstNull(L.LLVMTypeOf(o));
-    LRef call = L.LLVMBuildCall2(b, LC.LLVMGetCalledFunctionType(in), callee, args, na, "");
+    LRef call = L.LLVMBuildCall2(b, LC.LLVMGetCalledFunctionType(in), L.LLVMGetCalledValue(in), args, na, "");
     L.LLVMSetTailCall(call, L.LLVMIsTailCall(in));
     air_copy_attrs(in, call, FN_INDEX, FN_INDEX, 1); air_copy_attrs(in, call, 0, 0, 1);
     for (unsigned k = 0; k < na; k++) air_copy_attrs(in, call, k + 1, k + 1, 1);
@@ -2149,6 +2214,35 @@ static int airc_shifts64(LRef mod) {
   return done;
 }
 
+// Whether V (a texel offset) takes a value from outside the function's own arithmetic: an argument (a stage input,
+// fsOverdrawHeatmap's viewport index), a load or a call. An offset built from constants and loop counters alone (phis
+// of such values) is a constant for each iteration once 3802 unrolls the loop, as it does for the census's sampling
+// loops (SceneKit, AvatarKit, Chess: 260 such functions compile); only the first kind is refused. 1: from outside;
+// 0: constants and counters; -1: not followed to the end (left to 3802, as before).
+static int airc_outside_value(LRef v, LRef *seen, int *ns) {
+  if (L.LLVMIsConstant(v)) return 0;
+  if (LC.LLVMIsAArgument(v)) return 1;
+  if (!L.LLVMGetInstructionParent(v)) return -1;
+  for (int k = 0; k < *ns; k++) if (seen[k] == v) return 0;
+  if (*ns == 64) return -1;
+  seen[(*ns)++] = v;
+  int op = L.LLVMGetInstructionOpcode(v);
+  if (op == OPC_LOAD) return 1;
+  int n = L.LLVMGetNumOperands(v), r = 0;
+  if (L.LLVMIsACallInst(v)) {  // arithmetic (air.convert, min, clamp ...) on its operands; anything else is from outside
+    LRef c = L.LLVMGetCalledValue(v);
+    const char *cn = c ? air_name(c) : "";
+    if (!air_prefix(cn, "air.") || strstr(cn, "get_") || strstr(cn, "read") || strstr(cn, "sample") || strstr(cn, "gather") ||
+        strstr(cn, "load") || strstr(cn, "atomic") || strstr(cn, "simd") || strstr(cn, "quad"))
+      return 1;
+    n = (int)L.LLVMGetNumArgOperands(v);
+  }
+  for (int k = 0; k < n && r <= 0; k++) {
+    int x = airc_outside_value(L.LLVMGetOperand(v, (unsigned)k), seen, ns);
+    if (x) r = x;
+  }
+  return r;
+}
 static int airc_unsupported(LRef mod) {
   if (airc_llvm()) return 0;
   int gfx = airc_graphics(mod);
@@ -2164,6 +2258,14 @@ static int airc_unsupported(LRef mod) {
       }
       if (!same) return air_refuse("a call through a function cast to another parameter list", air_name(L.LLVMGetOperand(callee, 0)));
     }
+    unsigned coord, off;  // a run-time texel offset that airc_sample_offsets does not translate (see there)
+    const char *snm = airc_offset_operands(in, &coord, &off);
+    LRef seen[64]; int ns = 0;
+    if (snm && off && !L.LLVMIsConstant(L.LLVMGetOperand(in, off)) && !airc_one_level_sampler(L.LLVMGetOperand(in, 1)) &&
+        airc_outside_value(L.LLVMGetOperand(in, off), seen, &ns) > 0)
+      return air_refuse("a texel offset known only at run time, with a sampler that is not a constexpr one reading a "
+                        "single level: the HD 4000 sampler takes an offset only as an immediate, and with mipmaps the "
+                        "level it counts texels in is the hardware's choice", air_name(f));
     if (gfx && L.LLVMGetInstructionOpcode(in) == OPC_LOAD && L.LLVMGetTypeKind(L.LLVMTypeOf(in)) == LK_POINTER && L.LLVMGetFirstUse(in) &&
         L.LLVMGetPointerAddressSpace(L.LLVMTypeOf(L.LLVMGetOperand(in, 0))) == 1)
       return air_refuse("a pointer loaded from device memory in a vertex or fragment function", air_name(f));
@@ -2176,9 +2278,10 @@ static int airc_translate(int i, LRef mod) {
   int gfx = airc_graphics(mod), fx = airc_float_xchg(mod), at = airc_atomics(mod), nc = gfx ? airc_null_compares(mod) : 0;
   int us = airc_unaligned_stores(mod), so = airc_sample_offsets(mod), sh = gfx ? airc_shifts64(mod) : 0;
   int pv = gfx ? airc_private16(mod) : 0;
-  if (fx || at || nc || us || so || sh || pv)
+  int bi = airc_byte_store_inputs(mod);  // after airc_unaligned_stores, whose byte stores it covers too
+  if (fx || at || nc || us || so || sh || pv || bi)
     say("[standin] #%d air: %d float exchange(s), %d atomic declaration(s) to the legacy form, %d constant null compare(s), "
         "%d unaligned float store(s), %d run-time sample offset(s), %d 64-bit shift(s) or conversion(s), "
-        "%d private 16-bit table(s) translated\n", i, fx, at, nc, us, so, sh, pv);
-  return fx + at + nc + us + so + sh + pv;
+        "%d private 16-bit table(s), %d fragment input byte store address(es) translated\n", i, fx, at, nc, us, so, sh, pv, bi);
+  return fx + at + nc + us + so + sh + pv + bi;
 }

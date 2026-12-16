@@ -295,6 +295,7 @@ STANDIN_REFUSALS = [  # the stand-in's message, and the class it gives
     ('a loop that never exits with a branch inside it', 'refused-endless-loop'),
     ('(a call through a function cast to another parameter list)', 'refused-function-cast'),
     ('(a pointer loaded from device memory in a vertex or fragment function)', 'refused-device-pointer'),
+    ('a texel offset known only at run time', 'refused-sample-offset'),   # airpass.c: no translation with mipmaps
     ("this pipeline's function pointers", 'refused-function-pointer'),   # src/fnptr.c: a form it cannot lower
 ]
 

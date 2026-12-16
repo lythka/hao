@@ -1168,6 +1168,54 @@ static uint8_t *reflection27(int i, const uint8_t *r, size_t rs, size_t *os) {
   return o;
 }
 static int reflection_fix(void) { const char *v = getenv("HAO_STANDIN_REFLECTION"); return !v || strcmp(v, "0"); }
+// The serialized vertex descriptor (a post-tessellation vertex function's) or stage-input descriptor (a kernel's) of
+// a plugin-bound request, in record header words 6/7 (offset, size): u32, u32, u32 flags, [u64], then the descriptor:
+// u16 size, u16 counts (layouts in bits 6-10, attributes from bit 11), u16 layouts' offset (8), u16 attributes'
+// offset; attributes 8 bytes each. 3802 (validateSerializedVertexDescriptor, addVertexFetchingToModule) reads 12-byte
+// layouts, u32 buffer index (bits 0-4) and step function (bits 5-), u32 step rate, u32 stride, as MetalOld 306
+// writes them (host control: the same pipelines, byte for byte otherwise). 27's Metal writes 16 bytes per layout, a
+// fourth u32 after the stride, so 3802 read a second layout's stride from its step rate ("Vertex buffer stride is not
+// a multiple of 4 bytes": CoreRE's vsRealityPbrOpenSubdiv, control points and per-patch data in two buffers; a kernel
+// with two stage-input buffers alike); one layout read right by chance (the attributes are found by their offset).
+// Each layout becomes 13.x's 12 bytes, the attributes and the rest of the record move up and the record shrinks; the
+// bytes after it stay where they are (every record is found by its header offset). The fourth word is 0 on every
+// request seen; another value (the stride's upper half, or a field 13.x has not) is refused (*WHY). The descriptor is
+// at +12, or +20 when the flags say the u64 is there (vertex: bit 2 descriptor, bit 20 u64; kernel: bit 0, bit 5), and
+// taken only when its own offsets and sizes check in 27's form. 1: rewritten, 0: nothing to do, -1: refused.
+// HAO_STANDIN_LAYOUTS=0 sends 27's form (A/B).
+static int layouts13(int i, uint8_t *q, size_t qn, char *why, size_t wn) {
+  const char *v = getenv("HAO_STANDIN_LAYOUTS");
+  if ((v && !strcmp(v, "0")) || qn < HDR27 || rd32(q + 8) != HDR27) return 0;
+  uint32_t ro = rd32(q + 24), rn = rd32(q + 28);
+  if (rn < 20 || (uint64_t)ro + rn > qn) return 0;
+  uint8_t *r = q + ro; uint32_t fl = rd32(r + 8);
+  size_t cand[2] = {fl & 4 ? 12 + ((fl >> 20) & 1) * 8 : 0, fl & 1 ? 12 + ((fl >> 5) & 1) * 8 : 0}, at = 0;
+  for (int k = 0; k < 2; k++) {
+    size_t o = cand[k]; if (!o || o + 8 > rn) continue;
+    uint16_t h[4]; memcpy(h, r + o, 8);
+    unsigned nl = (h[1] >> 6) & 31, na = h[1] >> 11;
+    if (nl && h[2] == 8 && h[3] == 8 + 16 * nl && h[0] == h[3] + 8 * na && o + h[0] <= rn) at = o;
+  }
+  if (!at) return 0;
+  uint16_t h[4]; memcpy(h, r + at, 8);
+  unsigned nl = (h[1] >> 6) & 31, na = h[1] >> 11;
+  for (unsigned k = 0; k < nl; k++) {
+    uint32_t w4 = rd32(r + at + 8 + 16 * k + 12);
+    if (w4) { snprintf(why, wn, "vertex buffer layout %u (buffer %u) has a field the legacy compiler's 12-byte layout "
+                       "cannot carry (fourth word %#x, after stride %u)", k, rd32(r + at + 8 + 16 * k) & 31, w4,
+                       rd32(r + at + 8 + 16 * k + 8)); return -1; }
+  }
+  uint8_t *s = r + at;
+  for (unsigned k = 1; k < nl; k++) memmove(s + 8 + 12 * k, s + 8 + 16 * k, 12);
+  memmove(s + 8 + 12 * nl, s + 8 + 16 * nl, rn - at - 8 - 16 * nl);  // attributes, then the rest of the record
+  memset(r + rn - 4 * nl, 0, 4 * nl);
+  uint16_t nh[2] = {(uint16_t)(h[0] - 4 * nl), (uint16_t)(8 + 12 * nl)};
+  memcpy(s, &nh[0], 2); memcpy(s + 6, &nh[1], 2);
+  uint32_t nrn = rn - 4 * nl; memcpy(q + 28, &nrn, 4);
+  say("[standin] #%d vertex descriptor: %u layout(s), %u attribute(s) in 13.x's 12-byte layouts, record %u -> %u B\n",
+      i, nl, na, rn, nrn);
+  return 1;
+}
 
 static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb);
 // Reply cache (replycache.c: key, seed, the process's own cache, checks) and the capture build. Every request is
@@ -1651,6 +1699,14 @@ static void build(void *s, unsigned plugin, unsigned type, const void *d, size_t
     if (gFpLinked && on >= HDR27 && ((uint32_t *)sent)[W_HEADER] == HDR27)  // fnptr.c linked both lists into the module
       ((uint32_t *)sent)[W27_VISIBLE] = ((uint32_t *)sent)[W27_LINKED] = 0;
     say("[standin] #%d 27 request %zu -> %zu B with the downgraded module (%u B)\n", i, sz, on, mn);
+    char lw[200];
+    if (layouts13(i, sent, on, lw, sizeof lw) < 0) {  // 27's vertex buffer layouts in 3802's form
+      note("#%d type %u not sent to 3802: %s", i, type, lw);
+      char msg[300]; snprintf(msg, sizeof msg, "the legacy compiler cannot read this pipeline: %s", lw);
+      free(sent); cb(2, NULL, 0, msg);
+      dumplog(i, "#%d delivered to 27 (type %u, vertex descriptor refused)\n", i, type);
+      return;
+    }
     d = sent; sz = on; dump("sent", i, d, sz);
   }
   rp = call((build_t)S3802("MTLCodeGenServiceBuildRequest"), s, plugin, type, d, sz, i, "3802");

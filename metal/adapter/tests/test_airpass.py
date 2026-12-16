@@ -45,7 +45,7 @@ def kernels(src):
 
 # Reduced modules of the forms that ended the Intel compiler's process in the census (airpass.c, end of file)
 CRASH_PROBES = ('crash_atomics', 'crash_null', 'crash_unaligned', 'crash_offsets', 'crash_shift64', 'crash_private16',
-                'crash_refused', 'crash_kernels')
+                'crash_refused', 'crash_kernels', 'crash_bytes', 'crash_offset_mip')
 CRASH_COUNTS = r'(\d+) float exchange\(s\), (\d+) atomic declaration\(s\) to the legacy form, (\d+) constant null compare\(s\), ' \
                r'(\d+) unaligned float store\(s\), (\d+) run-time sample offset\(s\), (\d+) 64-bit shift.*?, ' \
                r'(\d+) private 16-bit table'
@@ -383,6 +383,30 @@ class AirPass(unittest.TestCase):
             r = self.run_driver('rewrite', self.tmp / f'{src}-27.air', self.tmp / 'x.air')
             self.assertEqual(r.returncode, 5, r.stderr)
             self.assertIn(why, r.stdout)
+
+    def test_fragment_input_byte_store_addresses_are_copied(self):
+        out = self.tmp / 'crash_bytes-27x.air'
+        r = self.run_driver('rewrite', self.tmp / 'crash_bytes-27.air', out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('3 fragment input byte store address(es) translated', r.stderr)  # fq's q; fv's q and sample_id
+        self.assertEqual(self.decls(out)['air.max.u.i32'], (1, 2, 8))  # i32 (i32, i32)
+
+    def test_run_time_offset_with_a_mipmapped_sampler_is_refused(self):
+        r = self.run_driver('rewrite', self.tmp / 'crash_offset_mip-27.air', self.tmp / 'x.air')
+        self.assertEqual(r.returncode, 5, r.stderr)
+        self.assertIn('heat (a texel offset known only at run time, with a sampler that is not a constexpr one', r.stdout)
+
+    def test_fragment_byte_store_results_match_27s_own_on_this_gpu(self):
+        tool = self.tmp / 'bytes_gpu'
+        subprocess.run(['xcrun', 'clang', '-fobjc-arc', '-framework', 'Foundation', '-framework', 'Metal',
+                        str(HERE / 'bytes_gpu.m'), '-o', str(tool)], check=True)
+        x = self.tmp / 'crash_bytes-27y.air'
+        self.assertEqual(self.run_driver('rewrite', self.tmp / 'crash_bytes-27.air', x).returncode, 0)
+        for air, lib in ((self.tmp / 'crash_bytes-27.air', 'bytes-a'), (x, 'bytes-b')):
+            subprocess.run(['xcrun', 'metallib', str(air), '-o', str(self.tmp / f'{lib}.metallib')], check=True)
+        r = subprocess.run([str(tool), str(self.tmp / 'bytes-a.metallib'), str(self.tmp / 'bytes-b.metallib')],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
 
     def test_crash_form_results_match_27s_own_on_this_gpu(self):
         # 27's build and the translation of every crash probe with a result, on this Mac's GPU: every output byte equal
