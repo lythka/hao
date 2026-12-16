@@ -238,11 +238,12 @@ libraries, which on 27.2.1 are byte for byte the row's.
 Function by function (`peer`; the rest have no stage, are an Apple GPU driver's, or rank the same: 21,175 pipelines
 and 325 clean failures on both):
 
-- metal27 makes the pipeline, the shipping stack does not: 3,908 (3,902 end its compiler: bfloat 1,679 and
-  `max_work_group_size` 900 among them, IGIL's missing intrinsics 1,098, Intel plugin 157; 6 fail cleanly); metal27
+- metal27 makes the pipeline, the shipping stack does not: 3,908 (3,902 end its compiler: 3802's reader on bfloat 1,679,
+  IGIL's missing intrinsics 1,099, `max_work_group_size` 900, the Intel plugin 199, 31001's downgrade 24, other 1;
+  6 fail cleanly); metal27
   compiles the fragment (link unchecked) where the shipping stack fails: 12.
 - both fail, metal27 cleanly where the shipping compiler ends: 2,569 (simdgroup_matrix width 1,772, ray tracing 546,
-  imageblock and tile memory, device features, argument-buffer texture writes).
+  tile-memory intrinsics 168, imageblock 31, device features 26, argument-buffer texture writes 19, others 7).
 - the shipping stack makes the pipeline, metal27 refuses: 3, CoreRE's `fsBreakthroughMeshStoreBreakers` (3
   libraries): imageblock data, refused by design (tile memory nothing on this GPU writes).
 - not decided for the shipping stack: 326 fragments metal27 compiles with their link unchecked. The census tells a
@@ -254,7 +255,7 @@ and 325 clean failures on both):
   specialization; AppleMetalOpenGLRenderer's `dsTextureToBuffer`, whose specialization the stand-in refuses (a multisample array
   texture) and MetalOld sends to 31001, which ends; 10 fragments whose own compile fails on the shipping stack, so no partner
   stage is looked for.
-- library verdicts: 30 libraries pass on metal27 and fail on the shipping stack; MetalOld refuses 3 binary archives
+- library verdicts: 26 libraries pass on metal27 (3 where checked) and fail on the shipping stack; MetalOld refuses 3 binary archives
   27's Metal loads (VFXAssets, PhotosUIPrivate, AccessibilityPhysicalInteraction: "invalid format").
 
 Every compile that ended the shipping stack's process ended in its compilers (31001's downgrade, IGIL, the Intel
