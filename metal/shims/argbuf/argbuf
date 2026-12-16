@@ -13,16 +13,17 @@
 #   OUT/rt-wrap                   with --runtime: a replay runtime whose dl/iCBE.dylib is the wrapper
 #   OUT/AppleIntelHD4000GraphicsMTLDriver  with --driver: that driver binary plus LC_LOAD_WEAK_DYLIB of libargbuf
 #                                 (installed beside it in the MTL driver bundle's Contents/MacOS)
+#   OUT/build.json                the build record: sources (sha256), commit, toolchain, the release outputs' sha256
 # Everything x86_64 is ad hoc signed. Nothing is run. --diagnostics builds a wrapper that also honours the harness
 # switches (ICBE_WRAP_*, ARGBUF_IR_DUMP_DIR, ARGBUF_LLVM_OPTIONS); it is never installed (row metal_argbuf pins the
 # release bytes).
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-out= icbe= rt= drv= diag=()
+out= icbe= rt= drv= diag=() mode=
 while (($#)); do
     case $1 in
-    --icbe) icbe=$2; shift 2 ;;
-    --icbe-stub) icbe=stub; shift ;;
+    --icbe) icbe=$2; mode=--icbe; shift 2 ;;
+    --icbe-stub) icbe=stub; mode=--icbe-stub; shift ;;
     --runtime) rt=$2; shift 2 ;;
     --driver) drv=$2; shift 2 ;;
     --diagnostics) diag=(-DARGBUF_DIAGNOSTICS=1); shift ;;
@@ -83,4 +84,26 @@ if [[ -n $drv ]]; then
     echo "error: --driver patching moved to patches/metal/golden-gate-metal-argbuf.patch.json (hao-patch)" >&2
     exit 1
 fi
+# the build record (metal/pack checks a packed input against it): sources by sha256, the release outputs, the toolchain
+/usr/bin/python3 -I - "$here" "$out" "$mode" ${diag[@]+--diagnostics} <<'PY'
+import hashlib, json, subprocess, sys, datetime
+from pathlib import Path
+here, out, mode = Path(sys.argv[1]), Path(sys.argv[2]), sys.argv[3]
+root = here.parents[2]
+sha = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
+git = lambda *a: subprocess.run(['git', '-C', str(root), *a], capture_output=True, text=True).stdout.strip()
+srcs = [here / 'argbuf'] + sorted(f for f in (here / 'src').rglob('*') if f.is_file() and f.name != '.DS_Store')
+rec = dict(unit='metal/shims/argbuf', commit=git('rev-parse', 'HEAD') or None,
+           dirty=bool(git('status', '--porcelain', '--', str(here / 'argbuf'), str(here / 'src'))),
+           date=datetime.datetime.now(datetime.timezone.utc).isoformat(timespec='seconds'),
+           command='metal/shims/argbuf/argbuf OUT ' + (mode if mode == '--icbe-stub' else '--icbe ICBE')
+                   + (' --diagnostics' if '--diagnostics' in sys.argv else ''),
+           toolchain=dict(clang=subprocess.run(['xcrun', 'clang', '--version'], capture_output=True, text=True).stdout.splitlines()[0],
+                          sdk=subprocess.run(['xcrun', '--show-sdk-version'], capture_output=True, text=True).stdout.strip()),
+           sources={str(f.relative_to(root)): sha(f) for f in srcs},
+           inputs={'icbe-real': 'stub' if mode == '--icbe-stub' else sha(out / 'iCBE-real.dylib')},
+           # with --icbe-stub, OUT/iCBE-real.dylib is the empty stub, not a release file
+           outputs={n: sha(out / n) for n in ('iCBE.dylib', 'libargbuf.dylib') + (('iCBE-real.dylib',) if mode != '--icbe-stub' else ())})
+(out / 'build.json').write_text(json.dumps(rec, indent=1) + '\n')
+PY
 echo "built into $out"

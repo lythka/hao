@@ -17,10 +17,12 @@
   "26B131",
   "26C62"
  ],
+ "provenance": "required",
  "inputs": {
   "oclp": {
    "store": "artifacts/oclp-hardware-20261201/payload",
-   "what": "OCLP hardware overlay (PatcherSupportPkg 2.0.5)"
+   "what": "OCLP hardware overlay (PatcherSupportPkg 2.0.5)",
+   "third_party": true
   },
   "metal27": {
    "local": "--metal27",
@@ -29,52 +31,142 @@
     "26B131": "262fa161f25b34f2b18bc7ed4369d620",
     "26C62": "2faf0e8b21093e8da587e0885e369d8f"
    },
-   "verify": "build.json: cut from the build's own x86_64 dyld cache (cache_uuid), every file present"
+   "verify": "build.json: cut from the build's own x86_64 dyld cache (cache_uuid), every file present",
+   "built": {
+    "record": "build.json",
+    "strip": "root/",
+    "sources": [
+     "metal/adapter/src/shim.c",
+     "metal/adapter/src/selectors.m",
+     "metal/adapter/src/fnptr.m",
+     "metal/adapter/src/ivars.inc",
+     "metal/adapter/src/standin.c",
+     "metal/adapter/src/replycache.c",
+     "metal/adapter/src/replycache.h",
+     "metal/adapter/src/options31001.inc",
+     "metal/adapter/src/airpass.c",
+     "metal/adapter/src/native.c",
+     "metal/adapter/src/fnptr.c",
+     "metal/adapter/src/add_reexport.py",
+     "metal/adapter/make.py",
+     "metal/adapter/abi.py",
+     "metal/adapter/inputs.json"
+    ]
+   }
   },
   "compat": {
    "store": "artifacts/live-text-26B131-20261127-0360c10e/compiler-service/replace",
-   "what": "libhaoMetalCompilerCompat (metal/shaders/metallib lib/runtime compat.c)"
+   "what": "libhaoMetalCompilerCompat (metal/shaders/metallib lib/runtime compat.c)",
+   "built": {
+    "record": "../build.json",
+    "sources": [
+     "metal/shaders/metallib/lib/runtime/compat.c"
+    ]
+   },
+   "reuse": "libhaoMetalCompilerCompat as built for live-text 0360c10e (2026-11-27): its record names the dylib's sha256 but not its source (lib/runtime/compat.c, revision 60). Build-independent: it links libSystem only and pins OCLP 3802's plugin and LLVM by UUID (0B3DEEEA..., D5CE0007-CBC1...), the same files in both builds' packs"
   },
   "quad": {
    "store": "artifacts/metal-quad-runtime-20261216-589bbbfcfca9",
-   "what": "metal/shaders/metallib runtime-build (or the quad-runtime worker) of the oclp_hardware row's 11.7.10 runtime.igil64.split, 13.2.1-25 3802 libLLVM and 11.7.10 iCBE: OCLP's 4,357 blocks and the 1,251 helpers the stand-in's AIR translation links against (lib/air_runtime.py, collective_runtime.py, quad-shuffle), the repaired iCBE"
+   "what": "metal/shaders/metallib runtime-build (or the quad-runtime worker) of the oclp_hardware row's 11.7.10 runtime.igil64.split, 13.2.1-25 3802 libLLVM and 11.7.10 iCBE: OCLP's 4,357 blocks and the 1,251 helpers the stand-in's AIR translation links against (lib/air_runtime.py, collective_runtime.py, quad-shuffle), the repaired iCBE",
+   "built": {
+    "record": "build.json",
+    "sources": [
+     "metal/shaders/metallib/shader-runtime-helpers/assemble.c",
+     "metal/shaders/metallib/shader-runtime-helpers/build.py",
+     "metal/shaders/metallib/lib/quad_runtime.py",
+     "metal/shaders/metallib/lib/collective_runtime.py",
+     "metal/shaders/metallib/lib/air_runtime.py",
+     "metal/shaders/metallib/lib/adhoc_sign.py",
+     "metal/shaders/metallib/lib/compiler_mask.py",
+     "metal/shaders/metallib/quad-shuffle"
+    ]
+   }
   },
   "argbuf": {
    "store": "artifacts/metal-argbuf-26B131-20261216-9c8facef",
-   "what": "row metal_argbuf: libargbuf, the iCBE wrapper"
+   "what": "row metal_argbuf: libargbuf, the iCBE wrapper",
+   "built": {
+    "record": "build.json",
+    "sources": [
+     "metal/shims/argbuf/argbuf",
+     "metal/shims/argbuf/src"
+    ]
+   }
   },
   "igil": {
    "store": "artifacts/igil-compiler-20261201-2f273e3bae3f/payload",
-   "what": "row igil_compiler: the IGIL filter (metal/shaders/igil)"
+   "what": "row igil_compiler: the IGIL filter (metal/shaders/igil)",
+   "built": {
+    "record": "../build.json",
+    "prefix": "payload/",
+    "sources": [
+     "metal/shaders/igil/igil",
+     "metal/shaders/igil/unwind.py",
+     "metal/shaders/igil/profiles/ivybridge-bigsur.json",
+     "metal/shaders/metallib/lib/adhoc_sign.py"
+    ]
+   },
+   "reuse": "the IGIL filter as built 2026-12-01 at 7ac677de from a dirty tree, in the src/cache/igil layout this repository replaced; its output matches its record (e6edde5f...); a rebuild from metal/shaders/igil is a separate change"
   },
   "framebuffer": {
    "store": "artifacts/metal-framebuffer-20261208-53f1c0cf6529",
-   "what": "row metal_framebuffer"
+   "what": "row metal_framebuffer",
+   "built": {
+    "record": "build.json",
+    "sources": [
+     "metal/shims/metal-framebuffer/metal-framebuffer",
+     "metal/shims/metal-framebuffer/src",
+     "metal/shims/metal-framebuffer/lib"
+    ]
+   }
   },
   "planes": {
    "store": "artifacts/hd4000-planes-20261114-3030c66cd852",
-   "what": "row hd4000_planes"
+   "what": "row hd4000_planes",
+   "built": {
+    "record": "build.json",
+    "sources": [
+     "metal/shims/hd4000-planes/hd4000_planes.m"
+    ]
+   }
   },
   "repairs": {
    "replaces_system": true,
    "required": false,
    "what": "metal/shaders/metallib with profiles/metallib-repairs-golden-gate.txt, made from the build's own System",
    "verify": "build.json system_build, and SOURCES against --system: each repaired library replaces that System's own",
-   "local": "--input repairs=DIR"
+   "local": "--input repairs=DIR",
+   "built": {
+    "record": "build.json",
+    "sources": [
+     "metal/shaders/metallib/metallib",
+     "metal/shaders/metallib/lib",
+     "metal/shaders/metallib/profiles/metallib-repairs-golden-gate.txt"
+    ]
+   }
   },
   "hello": {
    "replaces_system": true,
    "required": false,
    "what": "metal/shaders/metallib with profiles/hello-golden-gate.txt",
    "verify": "build.json system_build, and SOURCES against --system: each repaired library replaces that System's own",
-   "local": "--input hello=DIR"
+   "local": "--input hello=DIR",
+   "built": {
+    "record": "build.json",
+    "sources": [
+     "metal/shaders/metallib/metallib",
+     "metal/shaders/metallib/lib",
+     "metal/shaders/metallib/profiles/hello-golden-gate.txt"
+    ]
+   }
   },
   "replies": {
    "store_by_build": {
     "26B131": "artifacts/metal27-replies-20261201-ea0afb7a272c"
    },
    "required": false,
-   "what": "metal/adapter replyseed.py: compile replies for one build and one compiler stack"
+   "what": "metal/adapter replyseed.py: compile replies for one build and one compiler stack",
+   "verified_by": "check_seeds: the seed key (build, stand-in source stamp and downgrade template, compiler stack digest)"
   }
  },
  "seeds": [
