@@ -44,10 +44,11 @@ def kernels(src):
 
 
 # Reduced modules of the forms that ended the Intel compiler's process in the census (airpass.c, end of file)
-CRASH_PROBES = ('crash_atomics', 'crash_null', 'crash_unaligned', 'crash_offsets', 'crash_shift64', 'crash_refused',
-                'crash_kernels')
+CRASH_PROBES = ('crash_atomics', 'crash_null', 'crash_unaligned', 'crash_offsets', 'crash_shift64', 'crash_private16',
+                'crash_refused', 'crash_kernels')
 CRASH_COUNTS = r'(\d+) float exchange\(s\), (\d+) atomic declaration\(s\) to the legacy form, (\d+) constant null compare\(s\), ' \
-               r'(\d+) unaligned float store\(s\), (\d+) run-time sample offset\(s\), (\d+) 64-bit shift'
+               r'(\d+) unaligned float store\(s\), (\d+) run-time sample offset\(s\), (\d+) 64-bit shift.*?, ' \
+               r'(\d+) private 16-bit table'
 
 
 def split(names):
@@ -355,9 +356,11 @@ class AirPass(unittest.TestCase):
 
     def test_crash_forms_become_forms_3802_compiles(self):
         # (float exchanges, atomic declarations, null compares, unaligned stores, sample offsets, 64-bit shifts and
-        # conversions) translated per probe; crash_kernels has each graphics-only form in a kernel: left alone
-        want = {'crash_atomics': (1, 8, 0, 0, 0, 0), 'crash_null': (0, 0, 2, 0, 0, 0), 'crash_unaligned': (0, 0, 0, 5, 0, 0),
-                'crash_offsets': (0, 0, 0, 0, 3, 0), 'crash_shift64': (0, 0, 0, 0, 0, 10)}
+        # conversions, private 16-bit tables) translated per probe; crash_kernels has each graphics-only form in a
+        # kernel: left alone
+        want = {'crash_atomics': (1, 8, 0, 0, 0, 0, 0), 'crash_null': (0, 0, 2, 0, 0, 0, 0),
+                'crash_unaligned': (0, 0, 0, 5, 0, 0, 0), 'crash_offsets': (0, 0, 0, 0, 4, 0, 0),
+                'crash_shift64': (0, 0, 0, 0, 0, 10, 0), 'crash_private16': (0, 0, 0, 0, 0, 0, 6)}
         for src, counts in want.items():
             out = self.tmp / f'{src}-27x.air'
             r = self.run_driver('rewrite', self.tmp / f'{src}-27.air', out)
@@ -389,8 +392,8 @@ class AirPass(unittest.TestCase):
                         str(HERE / 'crash_gpu.m'), '-o', str(tool)], check=True)
         cases = {'crash_atomics': ['xchg_global', 'xchg_local', 'xchg_float', 'mixed'],
                  'crash_unaligned': ['packed_device', 'packed_threadgroup'],
-                 'crash_offsets': ['offsets_3d', 'offsets_2d', 'offsets_normalized'],
-                 'crash_shift64': ['render'], 'crash_null': ['render', 'render:nil']}
+                 'crash_offsets': ['offsets_3d', 'offsets_2d', 'offsets_normalized', 'offsets_helper'],
+                 'crash_shift64': ['render'], 'crash_null': ['render', 'render:nil'], 'crash_private16': ['render']}
         for src, names in cases.items():
             libs = []
             for air in (self.tmp / f'{src}-27.air', self.tmp / f'{src}-27g.air'):
@@ -507,9 +510,10 @@ class HostReplay(unittest.TestCase):
             d, bad = Path(d), []
             for src, cases in (('crash_atomics', ['xchg_global', 'xchg_local', 'xchg_float', 'mixed']),
                                ('crash_unaligned', ['packed_device', 'packed_threadgroup']),
-                               ('crash_offsets', ['offsets_3d', 'offsets_2d', 'offsets_normalized']),
+                               ('crash_offsets', ['offsets_3d', 'offsets_2d', 'offsets_normalized', 'offsets_helper']),
                                ('crash_null', ['render-color']), ('crash_shift64', ['render-color']),
-                               ('crash_kernels', ['null_kernel', 'shift_kernel', 'device_pointer_kernel'])):
+                               ('crash_private16', ['render-color']),
+                               ('crash_kernels', ['null_kernel', 'shift_kernel', 'device_pointer_kernel', 'table_kernel'])):
                 for case in cases:
                     line, log = self.replay(d, src, case)
                     if 'status=COMPILE-OK' not in line:

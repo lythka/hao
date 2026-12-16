@@ -120,14 +120,23 @@ installs them.
        - a sample or gather whose offset is known only at run time (PortraitFilters' cube erode/dilate,
          CoreRE3DGSFoundation's ComputeRefinementWeight) with a constexpr sampler that reads one level: the offset is
          added to the coordinate (pixel coordinates; divided by level 0's size in normalized coordinates without a
-         mip filter) and the offset operand is zero.
+         mip filter) and the offset operand is zero. A sampler parameter of an internal function counts when every
+         call passes such a sampler of the same kind (QuartzCore's simple_rim_*: a helper sampling a disc of run-time
+         radius; 3802 failed without a message).
+       - in a vertex or fragment function, private memory of one or two 16-bit lanes (i16, half, and their 2-vectors)
+         indexed at run time (CoreRE's vsSdfFont, a ushort2 corner table; the backend ends the process loading it, or
+         "Cannot select" a 16-bit extending load; kernels compile it): held in 32-bit lanes (stores zero-extend, loads
+         truncate; a scalar's load volatile, else the backend narrows it back).
        - in a vertex or fragment function, a 64-bit shift by an amount known at run time, in the module or in the
          runtime's float to 64-bit integer blocks (MagnifierSupport's person fragments, "Cannot select: shl_parts";
          kernels compile it): done on 32-bit halves; such a conversion becomes the block's own computation with that
          shift.
        On this Mac's GPU every probe's translation gives 27's own results byte for byte (tests/crash_gpu.m: kernels,
        and a render pass whose fragment writes a buffer; float to 64-bit conversions with values in range, where
-       27's and the Intel runtime's results are defined alike).
+       27's and the Intel runtime's results are defined alike; run-time offsets with a normalized linear sampler on a
+       13x7 texture). With repeat or mirrored_repeat addressing and offsets past the edge of a non-power-of-two
+       texture, 27's own build on this Mac's GPU departs from MSL's definition (offset added in texels, then
+       addressing) while the translation matches a CPU computation of it (measured, 13x7, offsets ±5).
      - calls the runtime has no block for whose meaning is a plain operation here: `coherent(device)` loads and
        stores (`air.load.device_coherent`, `air.store.device_coherent`: MPSCore's and MPSNDArray's scans) become
        volatile loads and stores, as the runtime's own atomic load and store blocks are (the data port reaches device
