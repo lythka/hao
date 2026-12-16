@@ -12,6 +12,7 @@ for BUILD before anything is written; any mismatch, a missing required input, or
 stops the build and OUT is not left behind. Inputs come from the store (STORE/<path> as SPEC names it), from a
 local build (--metal27: make.py installed's output; --input NAME=DIR for any other input), and from the target System
 (--system, read only: its build, and the sha256 of each library a repaired metallib replaces).
+A pack with the compiler stand-in must carry an Intel runtime holding every helper block this checkout generates.
 check: OUT/<pack> against its manifest: every file's sha256, mode and link, and nothing more.
 
 SPEC entries (`files`):
@@ -328,6 +329,7 @@ def build(args):
             for rel, kind, _, _ in tree_entries(dst):
                 if kind != 'dir':
                     sources[str(Path(entry['to']) / rel) if rel else entry['to']] = entry['from'] + (f'/{rel}' if rel else '')
+        runtime = check_runtime(tree)
         seeds = check_seeds(spec, roots, tree, bld, omitted)
         files = []
         for rel, kind, value, mode in tree_entries(tree):
@@ -339,7 +341,7 @@ def build(args):
         manifest = dict(format=1, pack=spec['pack'], build=bld, spec=Path(args.spec).name,
                         spec_sha256=sha(args.spec), options=sorted(args.with_ or []),
                         inputs={n: str(r) for n, r in sorted(roots.items())}, omitted=omitted, edits=edits,
-                        seeds=seeds, files=files)
+                        seeds=seeds, **({'runtime': runtime} if runtime else {}), files=files)
         out.mkdir(parents=True)
         os.replace(tree, out / spec['pack'])
         (out / f'{spec["pack"]}.manifest.json').write_text(json.dumps(manifest, indent=1) + '\n')
@@ -355,6 +357,53 @@ def stack_identity(tree):
     sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'adapter'))
     import replyseed  # noqa: E402
     return replyseed.stack(tree)
+
+
+RUNTIME = 'System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split'
+STANDIN = 'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler'
+
+
+def runtime_blocks(data):
+    """The block names of an Intel runtime.igil64.split (u32 count, then count x (name, NUL, u32 offset))."""
+    if len(data) < 4:
+        raise Refused(f'{RUNTIME}: no block table')
+    count, pos, names = struct.unpack_from('<I', data)[0], 4, set()
+    for _ in range(count):
+        end = data.find(b'\0', pos)
+        if end < 0 or end + 5 > len(data):
+            raise Refused(f'{RUNTIME}: block table cut short')
+        names.add(data[pos:end].decode('latin-1'))
+        pos = end + 5
+    return names
+
+
+def generated_helpers():
+    """Every helper metal/shaders/metallib adds to the runtime (lib/quad_runtime.py with --compiler, the quad-runtime
+    worker's helpers.py): the quad-shuffle .ll files, collective_runtime.py and air_runtime.py."""
+    lib = Path(__file__).resolve().parent.parent / 'shaders' / 'metallib'
+    sys.path.insert(0, str(lib / 'lib'))
+    import air_runtime  # noqa: E402
+    import collective_runtime  # noqa: E402
+    names = {m for f in sorted((lib / 'quad-shuffle').glob('*.ll'))
+             for m in re.findall(r'^define .*? @(air_quad_\w+)\(', f.read_text(), re.M)}
+    names |= set(collective_runtime.sources())
+    return names | set(air_runtime.sources(set(names)))
+
+
+def check_runtime(tree):
+    """The stand-in fails a compile whose downgraded module calls an `air.*` function the runtime has no block for
+    (metal/adapter src/airpass.c), and its AIR translation calls the runtime's helper blocks: a pack with the stand-in
+    carries a runtime holding every helper this checkout generates."""
+    if not (tree / STANDIN).is_file():
+        return None
+    if not (tree / RUNTIME).is_file():
+        raise Refused(f'{RUNTIME}: not in the pack, which has the compiler stand-in')
+    blocks, helpers = runtime_blocks((tree / RUNTIME).read_bytes()), generated_helpers()
+    missing = sorted(helpers - blocks)
+    if missing:
+        raise Refused(f'{RUNTIME}: {len(missing)} of the {len(helpers)} generated helpers missing ({", ".join(missing[:4])}); '
+                      'rebuild it (metal/shaders/metallib runtime-build)')
+    return dict(blocks=len(blocks), helpers=len(helpers))
 
 
 def check_seeds(spec, roots, tree, build, omitted):

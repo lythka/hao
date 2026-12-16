@@ -31,7 +31,7 @@ from that System (`profiles/metallib-repairs-golden-gate.txt`, `profiles/hello-g
 | 27's own Metal with the shim re-exported, `libHaoMetalShim.dylib`, the compiler stand-ins (32023, 32024) | `make.py installed`, cut from the build's own x86_64 dyld cache | `Metal.framework/Versions/A/Metal`, `usr/lib`, `MTLCompiler.framework/Versions/3202{3,4}` |
 | the shader repair library the stand-ins bind into 3802 | `libhaoMetalCompilerCompat.dylib` | `MTLCompiler.framework/Versions/3802/Libraries` |
 | 31001's `libLLVM.dylib` with its helper's path made absolute | OCLP's, one byte pattern replaced, ad hoc signed | `GPUCompiler.framework/Versions/31001/Libraries` |
-| Intel shader runtime with the SIMD/quad helpers, the repaired iCBE (`iCBE-real.dylib`), argbuf's iCBE wrapper, the IGIL filter | rows `metal_quad_runtime_golden_gate`, `metal_argbuf`, `igil_compiler` | `AppleIntelGraphicsShared.bundle`, `AppleIntelHD4000GraphicsGLDriver.bundle` |
+| Intel shader runtime with OCLP's 4,357 blocks and the 1,218 helpers, the repaired iCBE (`iCBE-real.dylib`), argbuf's iCBE wrapper, the IGIL filter | `metallib runtime-build` of the `oclp_hardware` row's files (input `quad`), rows `metal_argbuf`, `igil_compiler` | `AppleIntelGraphicsShared.bundle`, `AppleIntelHD4000GraphicsGLDriver.bundle` |
 | argument buffers and ASTC (`libargbuf`), framebuffer reads, planar surfaces | rows `metal_argbuf`, `metal_framebuffer`, `hd4000_planes` | driver bundle, `usr/lib`; the driver weakly loads all three |
 | repaired system shader libraries (28, `profiles/metallib-repairs-golden-gate.txt`) and the hello library | `metallib` from the build's own System | the libraries' own paths |
 | the compile-reply seed | row `metal27_replies` | `MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies`, only when its key matches |
@@ -58,6 +58,10 @@ Every input is checked before anything is written; on any refusal no output is l
 - `--metal27` by its `build.json`: cut from the build's own x86_64 dyld cache (`cache_uuid` per build), every file present;
 - repaired libraries by their `build.json` (`system_build` is the build) and `SOURCES`: each library they replace has
   the sha256 of `--system`'s own (`--system`'s own build must be the build asked for);
+- the Intel runtime (`runtime.igil64.split`) of a pack with the compiler stand-in holds every helper block this
+  checkout's generators make (`metal/shaders/metallib` `quad-shuffle`, `lib/collective_runtime.py`,
+  `lib/air_runtime.py`: 1,218): the stand-in's AIR translation links against them, and a module calling a name the
+  runtime lacks is a failed compile. The manifest records the counts (`runtime`);
 - the reply seed by its key: made for the build, and the compiler stack's digest (metal/adapter `replyseed.py`
   `stack()`, the identity the stand-in computes) measured on the pack's own tree equals the seed's. Otherwise it is
   left out and the manifest says why.
