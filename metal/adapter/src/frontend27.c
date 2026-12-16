@@ -7,8 +7,9 @@
 // on, such a request goes to macOS 27's own MTLCompiler instead (MTLCompilerOS.dylib, the native route's file) with
 // 27's own bytes (fe27_request: precise fp32 functions keep fast math off, as on the legacy route): its frontend
 // keeps the version, dialect, options, definitions, includes, module cache and diagnostics as asked, and its reply is
-// 27's own (a library of 27's AIR). 27's Metal then sends each pipeline stage of that library as a type-1 request, which the 3802 route serves as before (airpass.c, fnptr.c, the 31001
-// downgrade, 3802 and the Intel plugin): the AIR translation runs on what the frontend produced. A request the legacy
+// 27's own (a library of 27's AIR). 27's Metal then sends each pipeline stage of that library as a type-1 request,
+// which the 3802 route serves as before (airpass.c, fnptr.c, the 31001 downgrade, 3802 and the Intel plugin): the AIR
+// translation runs on what the frontend produced. A request the legacy
 // frontend already compiles with its own meaning stays on the legacy route:
 //   native ("frontend27"): the source asks for -std=metalM.N / macos-metalM.N / ios-metalM.N above 3.0 (31001 would
 //     lower it), or -fmetal-rtz-fp-conversion (31001 has no spelling for it and would drop it);
@@ -17,9 +18,10 @@
 // version is lowered because a retry compiles. When 27's compiler cannot be loaded the request is a failed compile
 // that says so. Every request logs its route ("[standin] #N type 13 route frontend27|legacy: why"; dump log; unified
 // log on the installed build).
-// Switch: HAO_STANDIN_FRONTEND27=1 (=all: every source request native, for A/B), or the root-owned switch file /private/var/db/hao/metal27-frontend27 (a compiler
-// service gets no client environment). It is part of the reply-cache key (frontend27_stamp). HAO_MTLCOMPILER_NATIVE
-// moves 27's compiler (as native.c); HAO_FE_MODULE_CACHE moves the module cache (test harness, as translate13).
+// Switch: HAO_STANDIN_FRONTEND27=1 (=all: every source request native, for A/B), or the root-owned switch file
+// /private/var/db/hao/metal27-frontend27 (a compiler service gets no client environment). It is part of the
+// reply-cache key (frontend27_stamp). HAO_MTLCOMPILER_NATIVE moves 27's compiler (as native.c); HAO_FE_MODULE_CACHE
+// moves the module cache (test harness, as translate13).
 #ifndef FE27_PATH
 #define FE27_PATH "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/%s/Libraries/MTLCompilerOS.dylib"
 #endif
@@ -86,7 +88,8 @@ static int frontend27_route(const uint8_t *r, size_t sz, char *why, size_t wn) {
     if (!opt_cmp(o + at, len, "-fmetal-rtz-fp-conversion")) {
       snprintf(why, wn, "-fmetal-rtz-fp-conversion (31001 has no spelling for it)"); native = 1; break; }
   }
-  if (!native && frontend27_on() == 2) { snprintf(why, wn, "every source request (HAO_STANDIN_FRONTEND27=all)"); native = 1; }
+  if (!native && frontend27_on() == 2) {
+    snprintf(why, wn, "every source request (HAO_STANDIN_FRONTEND27=all)"); native = 1; }
   if (!native) snprintf(why, wn, "31001 compiles it with the meaning asked for");
   return native;
 }
