@@ -105,6 +105,29 @@ installs them.
        load<(addrspace=8)>"). When every pointer into it comes from a private pointer, it is the private space:
        the module's text drops `addrspace(8)` and the casts become bitcasts. A pointer from device, constant or
        threadgroup memory in it is refused.
+     - forms that ended the Intel compiler's process in the census, each reduced to the form that does
+       (tests/air/crash_*; src/airpass.c, end of file):
+       - atomics: 27's take a memory-flags operand the runtime's blocks lack (3802 links the call through a cast;
+         IGIL's uniformity analysis ends the process on an exchange: CoreOCModules' voxel hashing). Calls with flags 0
+         and relaxed orders get the legacy form (the flags operand dropped, as metallib's legacy_sync does for the
+         repaired libraries). A float exchange (its block uses an intrinsic the backend cannot select) becomes the i32
+         exchange of the same bits.
+       - in a vertex or fragment function, a constant-space pointer compared with null (MetalTools' ICB validation,
+         CoreRE's fsRectLightSpill: the backend ends the process legalizing it): compared on the pointer cast to
+         device space.
+       - a float (vector) store below 4-byte alignment (packed structs; SceneKit's bezier deformer): IGIL split it
+         with integer operations on the float ("Broken function found"); one byte store per byte instead.
+       - a sample or gather whose offset is known only at run time (PortraitFilters' cube erode/dilate,
+         CoreRE3DGSFoundation's ComputeRefinementWeight) with a constexpr sampler that reads one level: the offset is
+         added to the coordinate (pixel coordinates; divided by level 0's size in normalized coordinates without a
+         mip filter) and the offset operand is zero.
+       - in a vertex or fragment function, a 64-bit shift by an amount known at run time, in the module or in the
+         runtime's float to 64-bit integer blocks (MagnifierSupport's person fragments, "Cannot select: shl_parts";
+         kernels compile it): done on 32-bit halves; such a conversion becomes the block's own computation with that
+         shift.
+       On this Mac's GPU every probe's translation gives 27's own results byte for byte (tests/crash_gpu.m: kernels,
+       and a render pass whose fragment writes a buffer; float to 64-bit conversions with values in range, where
+       27's and the Intel runtime's results are defined alike).
      - `bfloat` (MLX's, Morpheus's and MPSNDArray's kernels): 31001 passes the type through and 3802's reader ends
        the process on it ("Invalid value"). Every bfloat becomes i16, its storage, and arithmetic on it is done in
        float: a load widens exactly (`zext << 16`), a store rounds to nearest even (NaN kept quiet; a subnormal
@@ -145,6 +168,10 @@ installs them.
          process (`SelectionDAGBuilder::LowerCallTo`, MXI's tile packers) or fails ("Compilation failed", MetalOld's
          own route alike). Kernels sample textures and use buffers and samplers from argument buffers, and write
          textures they keep in their own memory (CCPortrait's).
+       - a call through a function cast to another parameter list (CoreRE's fsBlurTransparent: IGIL ends the
+         process; which argument goes to which parameter is not defined), and in a vertex or fragment function a
+         pointer loaded from device memory (MetalTools' ICB validation: the Intel compiler has no binding for it in
+         those stages; metal/shims/argbuf covers pointers loaded from constant memory).
      Census of the 13 libraries that have either (GESS and CorePhotogrammetry MLX, Morpheus, MPSNDArray,
      CoreRE3DGSFoundation, CoreOCModules; 26B131 host replay): pipelines 9,718 → 12,297; bfloat refusals 2,269 → 0,
      max_work_group_size process ends 900 → 0; no function newly fails. 1,770 of what still fails there use

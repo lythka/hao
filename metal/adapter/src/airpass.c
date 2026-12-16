@@ -628,8 +628,11 @@ static int air_unsupported_decls(LRef mod, int rt) {
   }
   return 0;
 }
+static int airc_unsupported(LRef mod);  // forms that end the Intel compiler's process (end of this file)
+static int airc_translate(int i, LRef mod);
 static int air_unsupported(LRef mod, const uint8_t *m, size_t n) {
   if (air_unsupported_decls(mod, 1)) return 1;
+  if (airc_unsupported(mod)) return 1;
   const char *fn;
   if (L.LLVMGetNamedMetadataNumOperands(mod, "air.kernel") && (fn = air_written_loaded_texture(mod)))
     return air_refuse("a write to a texture read from memory (an argument buffer)", fn);
@@ -1186,6 +1189,7 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
     }
   }
   int logs = air_drop_logging(mod), bools = air_tg_bools(mod), inserts = air_dyn_inserts(mod);
+  int crash = airc_translate(i, mod);
   if (reads) {  // the read sampler getter, once unused
     for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f))
       if (!strcmp(air_name(f), "air.get_read_sampler")) {
@@ -1197,7 +1201,7 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
         break;
       }
   }
-  if (reads || fences || logs || grads || cas || bools || inserts || tx > 0) {
+  if (reads || fences || logs || grads || cas || bools || inserts || crash || tx > 0) {
     char *msg = NULL;
     if (L.LLVMVerifyModule(mod, VERIFY_RETURN, &msg)) {
       say("[standin] #%d air: translated module does not verify (%.200s); not translated\n", i, msg ? msg : "");
@@ -1446,4 +1450,433 @@ static int air_specialize_refused(int i, const uint8_t *m, size_t n, char **why)
   if (mod) L.LLVMDisposeModule(mod);
   L.LLVMContextDispose(ctx);
   return r;
+}
+
+// ---- forms that end the Intel compiler's process (3802, its Intel plugin and IGIL) ---------------------------------
+// Each found by reducing a module that ended the census's compiler process to the form that does (tests/air/crash_*),
+// and translated into a form with the same result that 3802 compiles, or refused where the HD 4000 compilers have no
+// such form. airc_translate runs with the other translations, airc_unsupported with the other refusals.
+//   - atomic_exchange on a float: the runtime's blocks use an intrinsic the backend cannot select; the i32 exchange of
+//     the same bits.
+//   - 27's atomics (MSL 4) take a memory-flags operand before the volatile flag (`..., order, scope, flags, i1`); the
+//     Intel runtime's blocks take `..., order, scope, i1`. 3802 links the call through a cast of the block, and IGIL's
+//     uniformity analysis ends the process on it for an exchange (atomic_exchange, every type and space). Each
+//     declaration of 27's form whose every call passes flags 0 and relaxed order(s) loses the flags operand: the legacy
+//     form, as metal/shaders/metallib's legacy_sync writes it for the repaired libraries.
+//   - in a vertex or fragment function, a pointer into constant memory compared with null (`p != nullptr` on a
+//     `constant T*` argument): the Intel backend ends the process legalizing the compare. The same compare on the
+//     pointer cast into device memory compiles (the cast keeps the address; device pointers compile in that compare).
+//   - a store of a float or float vector below 4-byte alignment (packed structs) to device or threadgroup memory:
+//     IGIL splits it into bytes with integer operations on the float value ("Broken function found"). Such a store
+//     becomes one byte store per byte of the value, in memory order (a store of the same bytes).
+//   - a sample (or gather) whose texel offset is not a constant, with a constexpr sampler that reads one level (pixel
+//     coordinates, or no mip filter): the Intel backend ends the process (the sampler message's offset is an
+//     immediate). The offset in texels is added to the coordinate (divided by level 0's size in normalized coordinates)
+//     and the offset is zero.
+//   - in a vertex or fragment function, a 64-bit shift by an amount known only at run time, in the module or in the
+//     runtime blocks of float to 64-bit integer conversions (air.convert.{u,s}.{i64,vNi64}.f.{f32,f16,...}): the
+//     Intel backend cannot select it there ("Cannot select: shl_parts"; kernels compile). The shift is done on the two
+//     32-bit halves; a conversion becomes the runtime block's own computation with that shift (same results).
+//   - refused: a call through a function cast to another parameter list (IGIL ends the process; which argument goes
+//     to which parameter is not defined), and in a vertex or fragment function a pointer loaded from device memory
+//     (the Intel compiler has no binding for it in those stages; the argument buffer support (metal/shims/argbuf)
+//     covers pointers loaded from constant memory).
+#define AIRC_FUNCS(X) \
+  X(LRef, LLVMBuildAddrSpaceCast, (LRef, LRef, LRef, const char *)) X(LRef, LLVMConstPointerNull, (LRef)) \
+  X(int, LLVMGetICmpPredicate, (LRef)) X(LRef, LLVMIsAConstantExpr, (LRef)) X(int, LLVMGetConstOpcode, (LRef)) \
+  X(LRef, LLVMGetElementAsConstant, (LRef, unsigned)) X(unsigned long long, LLVMConstIntGetZExtValue, (LRef)) \
+  X(LRef, LLVMIsAFunction, (LRef)) X(LRef, LLVMIsAGlobalVariable, (LRef)) X(LRef, LLVMIsAConstantDataSequential, (LRef)) \
+  X(LRef, LLVMBuildSIToFP, (LRef, LRef, LRef, const char *)) X(LRef, LLVMBuildFPExt, (LRef, LRef, LRef, const char *)) \
+  X(LRef, LLVMBuildShl, (LRef, LRef, LRef, const char *)) X(LRef, LLVMBuildLShr, (LRef, LRef, LRef, const char *)) \
+  X(LRef, LLVMBuildAShr, (LRef, LRef, LRef, const char *)) X(LRef, LLVMBuildAnd, (LRef, LRef, LRef, const char *)) \
+  X(LRef, LLVMBuildOr, (LRef, LRef, LRef, const char *)) X(LRef, LLVMBuildSub, (LRef, LRef, LRef, const char *)) \
+  X(LRef, LLVMBuildAdd, (LRef, LRef, LRef, const char *)) X(LRef, LLVMBuildGEP2, (LRef, LRef, LRef, LRef *, unsigned, const char *)) \
+  X(LRef, LLVMVectorType, (LRef, unsigned)) X(LRef, LLVMInt64TypeInContext, (LRef)) X(LRef, LLVMConstNull, (LRef)) \
+  X(LRef, LLVMGetCalledFunctionType, (LRef))
+static struct { AIRC_FUNCS(AIRP_DECL) } LC;
+enum { LKC_HALF = 1, LKC_FLOAT = 2, OPC_SHL = 20, OPC_LSHR = 21, OPC_ASHR = 22, OPC_LOAD = 27, OPC_STORE = 28,
+       OPC_BITCAST = 41, OPC_ICMP = 42, ICMP_NE_ = 33, ICMP_ULT_ = 36, FCMP_OGT_ = 2, FCMP_UNO_ = 8 };
+static int airc_llvm(void) {
+  static int state;
+  if (state) return state > 0 ? 0 : -1;
+  state = -1;
+  char p[PATH_MAX]; snprintf(p, sizeof p, "%slibLLVM.dylib", env("HAO_GPUCOMPILER_32023", P32023LIBS));
+  void *h = dlopen(p, RTLD_LAZY | RTLD_LOCAL);
+  if (!h) return -1;
+#define AIRC_SYM(r, n, a) if (!(LC.n = (r(*) a)dlsym(h, #n))) { say("[standin] air: %s lacks %s; crash forms not translated\n", p, #n); return -1; }
+  AIRC_FUNCS(AIRC_SYM)
+  state = 1;
+  return 0;
+}
+// A module of vertex or fragment functions alone (a module with a kernel too is left as it is).
+static int airc_graphics(LRef mod) {
+  return (L.LLVMGetNamedMetadataNumOperands(mod, "air.vertex") || L.LLVMGetNamedMetadataNumOperands(mod, "air.fragment")) &&
+         !L.LLVMGetNamedMetadataNumOperands(mod, "air.kernel");
+}
+#define AIRC_EACH_INSTRUCTION(mod, f, bb, in, next) \
+  for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f)) \
+    for (LRef bb = L.LLVMIsDeclaration(f) ? NULL : L.LLVMGetFirstBasicBlock(f); bb; bb = L.LLVMGetNextBasicBlock(bb)) \
+      for (LRef in = L.LLVMGetFirstInstruction(bb), next; in && ((next = L.LLVMGetNextInstruction(in)), 1); in = next)
+static int airc_const_zero(LRef v) { return v && L.LLVMIsConstant(v) && L.LLVMIsNull(v); }
+
+// 27's atomics: the flags operand dropped (see above). The operand layout by kind, as legacy_sync reads it: compare-
+// and-exchange (ptr, expected, desired, success order, failure order, scope, flags, volatile), load (ptr, order, scope,
+// flags, volatile), every other (ptr, value, order, scope, flags, volatile).
+static int airc_atomic_kind(const char *nm) {
+  static const char *const ops[] = {"load.", "store.", "xchg.", "exchange.", "cmpxchg.weak.", "cmpxchg.strong.", "add.",
+                                    "sub.", "and.", "or.", "xor.", "min.", "max.", NULL};
+  const char *p = air_prefix(nm, "air.atomic.global.") ? nm + 18 : air_prefix(nm, "air.atomic.local.") ? nm + 17 : NULL;
+  if (!p) return 0;
+  for (int k = 0; ops[k]; k++)
+    if (air_prefix(p, ops[k])) {
+      const char *t = p + strlen(ops[k]);
+      if (air_prefix(t, "u.") || air_prefix(t, "s.")) t += 2;
+      if (strcmp(t, "i32") && strcmp(t, "i64") && strcmp(t, "f32")) return 0;
+      return k == 0 ? 5 : (k == 4 || k == 5) ? 8 : 6;
+    }
+  return 0;
+}
+static int airc_atomics(LRef mod) {
+  LRef fs[256]; int nf = 0, done = 0;
+  for (LRef f = L.LLVMGetFirstFunction(mod); f && nf < 256; f = L.LLVMGetNextFunction(f))
+    if (L.LLVMIsDeclaration(f) && airc_atomic_kind(air_name(f))) fs[nf++] = f;
+  for (int k = 0; k < nf; k++) {
+    int arity = airc_atomic_kind(air_name(fs[k]));
+    LRef ft = L.LLVMGlobalGetValueType(fs[k]), pt[8];
+    if ((int)L.LLVMCountParamTypes(ft) != arity || L.LLVMIsFunctionVarArg(ft)) continue;  // the legacy form already
+    L.LLVMGetParamTypes(ft, pt);
+    int ok = 1;
+    for (int j = arity - 4; j < arity - 1; j++) ok &= L.LLVMGetTypeKind(pt[j]) == LK_INTEGER && L.LLVMGetIntTypeWidth(pt[j]) == 32;
+    ok &= L.LLVMGetTypeKind(pt[arity - 1]) == LK_INTEGER && L.LLVMGetIntTypeWidth(pt[arity - 1]) == 1;
+    LRef *calls; int nc = ok ? air_calls(fs[k], &calls) : -1;
+    if (nc < 0) continue;
+    for (int c = 0; c < nc && ok; c++)  // flags 0, relaxed order(s): what the legacy blocks implement
+      ok = airc_const_zero(L.LLVMGetOperand(calls[c], (unsigned)arity - 2)) &&
+           airc_const_zero(L.LLVMGetOperand(calls[c], (unsigned)arity - 4)) &&
+           (arity != 8 || airc_const_zero(L.LLVMGetOperand(calls[c], (unsigned)arity - 5)));
+    free(calls);
+    if (!ok) { say("[standin] air: %s: flags or an order other than relaxed; left as it is\n", air_name(fs[k])); continue; }
+    unsigned drop = (unsigned)arity - 2;
+    if (!air_redeclare(mod, fs[k], &drop, 1, NULL, 0, NULL, 0)) done++;
+  }
+  return done;
+}
+
+// atomic_exchange on a float: the runtime's f32 exchange blocks use an intrinsic the Intel backend cannot select
+// ("Cannot select: target intrinsic %llvm.igil.atom.xchgf32.global", the process ends). An exchange moves the bits:
+// each call becomes the i32 exchange of the same name on the same memory (pointer, value and result bitcast).
+static int airc_float_xchg(LRef mod) {
+  LRef fs[8]; int nf = 0, done = 0;
+  for (LRef f = L.LLVMGetFirstFunction(mod); f && nf < 8; f = L.LLVMGetNextFunction(f))
+    if (L.LLVMIsDeclaration(f) && (!strcmp(air_name(f), "air.atomic.global.xchg.f32") || !strcmp(air_name(f), "air.atomic.local.xchg.f32")))
+      fs[nf++] = f;
+  for (int k = 0; k < nf; k++) {
+    LRef f = fs[k], ft = L.LLVMGlobalGetValueType(f), ctx = L.LLVMGetModuleContext(mod);
+    LRef i32 = L.LLVMInt32TypeInContext(ctx), fl = L.LLVMFloatTypeInContext(ctx), pt[8], it[8];
+    unsigned np = L.LLVMCountParamTypes(ft);
+    if (np < 2 || np > 8 || L.LLVMIsFunctionVarArg(ft)) continue;
+    L.LLVMGetParamTypes(ft, pt);
+    if (L.LLVMGetReturnType(ft) != fl || L.LLVMGetTypeKind(pt[0]) != LK_POINTER || pt[1] != fl) continue;
+    for (unsigned j = 0; j < np; j++) it[j] = pt[j];
+    it[0] = L.LLVMPointerType(i32, L.LLVMGetPointerAddressSpace(pt[0])); it[1] = i32;
+    LRef *calls; int nc = air_calls(f, &calls);
+    if (nc < 0) continue;
+    char iname[64]; snprintf(iname, sizeof iname, "%.*si32", (int)(strlen(air_name(f)) - 3), air_name(f));
+    LRef g = L.LLVMGetNamedFunction(mod, iname), gt = L.LLVMFunctionType(i32, it, np, 0);
+    if (g && L.LLVMGlobalGetValueType(g) != gt) { free(calls); continue; }
+    if (!g) { g = L.LLVMAddFunction(mod, iname, gt); air_copy_attrs(f, g, FN_INDEX, FN_INDEX, 0); }
+    LRef b = L.LLVMCreateBuilderInContext(ctx);
+    for (int c = 0; c < nc; c++) {
+      LRef old = calls[c], args[8];
+      L.LLVMPositionBuilderBefore(b, old);
+      for (unsigned j = 0; j < np; j++) args[j] = L.LLVMGetOperand(old, j);
+      for (unsigned j = 0; j < 2; j++) args[j] = L.LLVMBuildBitCast(b, args[j], it[j], "");
+      LRef call = L.LLVMBuildCall2(b, gt, g, args, np, "");
+      L.LLVMSetTailCall(call, L.LLVMIsTailCall(old));
+      air_copy_attrs(old, call, FN_INDEX, FN_INDEX, 1);
+      L.LLVMReplaceAllUsesWith(old, L.LLVMBuildBitCast(b, call, fl, ""));
+      L.LLVMInstructionEraseFromParent(old);
+    }
+    L.LLVMDisposeBuilder(b);
+    free(calls);
+    L.LLVMDeleteFunction(f);
+    done++;
+  }
+  return done;
+}
+
+// A null compare of a constant-space pointer, in a vertex or fragment function: on the pointer cast to device space.
+static int airc_null_compares(LRef mod) {
+  LRef ctx = L.LLVMGetModuleContext(mod), b = NULL, dp = L.LLVMPointerType(L.LLVMInt8TypeInContext(ctx), 1);
+  int done = 0;
+  AIRC_EACH_INSTRUCTION(mod, f, bb, in, next) {
+    if (L.LLVMGetInstructionOpcode(in) != OPC_ICMP) continue;
+    int pred = LC.LLVMGetICmpPredicate(in);
+    LRef x = L.LLVMGetOperand(in, 0), y = L.LLVMGetOperand(in, 1);
+    if ((pred != ICMP_EQ && pred != ICMP_NE_) || L.LLVMGetTypeKind(L.LLVMTypeOf(x)) != LK_POINTER ||
+        L.LLVMGetPointerAddressSpace(L.LLVMTypeOf(x)) != 2)
+      continue;
+    if (airc_const_zero(x)) { LRef t = x; x = y; y = t; }
+    if (!airc_const_zero(y) || airc_const_zero(x)) continue;
+    if (!b) b = L.LLVMCreateBuilderInContext(ctx);
+    L.LLVMPositionBuilderBefore(b, in);
+    LRef c = L.LLVMBuildICmp(b, pred, LC.LLVMBuildAddrSpaceCast(b, x, dp, ""), LC.LLVMConstPointerNull(dp), "");
+    L.LLVMReplaceAllUsesWith(in, c);
+    L.LLVMInstructionEraseFromParent(in);
+    done++;
+  }
+  if (b) L.LLVMDisposeBuilder(b);
+  return done;
+}
+
+// A float (vector) store below 4-byte alignment to device or threadgroup memory: one byte store per byte.
+static int airc_unaligned_stores(LRef mod) {
+  LRef ctx = L.LLVMGetModuleContext(mod), b = NULL, i8 = L.LLVMInt8TypeInContext(ctx), i64 = LC.LLVMInt64TypeInContext(ctx);
+  int done = 0;
+  AIRC_EACH_INSTRUCTION(mod, f, bb, in, next) {
+    if (L.LLVMGetInstructionOpcode(in) != OPC_STORE || L.LLVMGetAlignment(in) >= 4 || L.LLVMGetOrdering(in)) continue;
+    LRef v = L.LLVMGetOperand(in, 0), p = L.LLVMGetOperand(in, 1), t = L.LLVMTypeOf(v);
+    unsigned as = L.LLVMGetPointerAddressSpace(L.LLVMTypeOf(p)), lanes = 1;
+    if (L.LLVMGetTypeKind(t) == LK_VECTOR) { lanes = L.LLVMGetVectorSize(t); t = L.LLVMGetElementType(t); }
+    if (L.LLVMGetTypeKind(t) != LKC_FLOAT || (as != 1 && as != 3) || !lanes || lanes > 16) continue;
+    if (!b) b = L.LLVMCreateBuilderInContext(ctx);
+    L.LLVMPositionBuilderBefore(b, in);
+    unsigned n = 4 * lanes;
+    int vol = L.LLVMGetVolatile(in);
+    LRef bytes = L.LLVMBuildBitCast(b, v, LC.LLVMVectorType(i8, n), ""), bp = L.LLVMBuildBitCast(b, p, L.LLVMPointerType(i8, as), "");
+    for (unsigned k = 0; k < n; k++) {
+      LRef idx = L.LLVMConstInt(i64, k, 0);
+      LRef s = L.LLVMBuildStore(b, L.LLVMBuildExtractElement(b, bytes, idx, ""), LC.LLVMBuildGEP2(b, i8, bp, &idx, 1, ""));
+      L.LLVMSetAlignment(s, 1);
+      if (vol) L.LLVMSetVolatile(s, 1);
+    }
+    L.LLVMInstructionEraseFromParent(in);
+    done++;
+  }
+  if (b) L.LLVMDisposeBuilder(b);
+  return done;
+}
+
+// A sample or gather with an offset known only at run time and a constexpr sampler that reads one level: the offset
+// added to the coordinate. A constexpr sampler is a bitcast of a constant [2 x i64] global; in its first word bit 15 is
+// coord::pixel and bits 13-14 the mip filter (none 0, nearest 1, linear 2; 27's toolchain: samplers that differ in one
+// property differ in those bits alone). In pixel coordinates (no mipmaps there) an offset of k texels is k added to
+// the coordinate; in normalized coordinates with no mip filter (level 0 alone) it is k divided by level 0's size.
+// Returns 2 for pixel coordinates, 1 for normalized coordinates without a mip filter, 0 otherwise.
+#define AIRC_SAMPLER_PIXEL 0x8000ull
+#define AIRC_SAMPLER_MIP 0x6000ull
+static int airc_one_level_sampler(LRef s) {
+  if (!s || !LC.LLVMIsAConstantExpr(s) || LC.LLVMGetConstOpcode(s) != OPC_BITCAST) return 0;
+  LRef g = L.LLVMGetOperand(s, 0), init = g && LC.LLVMIsAGlobalVariable(g) ? L.LLVMGetInitializer(g) : NULL;
+  if (!init || !LC.LLVMIsAConstantDataSequential(init)) return 0;
+  LRef w = LC.LLVMGetElementAsConstant(init, 0);
+  if (!w || L.LLVMGetTypeKind(L.LLVMTypeOf(w)) != LK_INTEGER || L.LLVMGetIntTypeWidth(L.LLVMTypeOf(w)) != 64) return 0;
+  unsigned long long v = LC.LLVMConstIntGetZExtValue(w);
+  return v & AIRC_SAMPLER_PIXEL ? 2 : !(v & AIRC_SAMPLER_MIP) ? 1 : 0;
+}
+// Level 0's size of the call's texture (operand 0) as a float vector of LANES, for air.sample_SHAPE / air.gather_SHAPE
+// (width, height, depth; the coordinate's lanes), or NULL for a shape without such queries.
+static LRef airc_level0_size(LRef b, LRef mod, LRef call, const char *nm, unsigned lanes) {
+  const char *sh = strchr(nm + 4, '_'), *dot = sh ? strchr(sh + 1, '.') : NULL;
+  if (!sh || !dot || dot - sh - 1 > 40) return NULL;
+  char shape[48]; snprintf(shape, sizeof shape, "%.*s", (int)(dot - sh - 1), sh + 1);  // texture_2d, depth_2d_array, ...
+  if (strstr(shape, "cube") || strstr(shape, "_ms") || (lanes == 3) != !!strstr(shape, "_3d")) return NULL;
+  LRef ctx = L.LLVMGetModuleContext(mod), i32 = L.LLVMInt32TypeInContext(ctx), f32 = L.LLVMFloatTypeInContext(ctx);
+  LRef tex = L.LLVMGetOperand(call, 0), pt[2] = {L.LLVMTypeOf(tex), i32}, args[2] = {tex, L.LLVMConstInt(i32, 0, 0)};
+  static const char *const q[] = {"width", "height", "depth"};
+  LRef v = L.LLVMGetUndef(LC.LLVMVectorType(f32, lanes));
+  for (unsigned k = 0; k < lanes; k++) {
+    char fn[96]; snprintf(fn, sizeof fn, "air.get_%s_%s", q[k], shape);
+    LRef f = air_decl(mod, fn, i32, pt, 2);
+    if (L.LLVMGlobalGetValueType(f) != L.LLVMFunctionType(i32, pt, 2, 0)) return NULL;
+    LRef n = L.LLVMBuildCall2(b, L.LLVMGlobalGetValueType(f), f, args, 2, "");
+    v = L.LLVMBuildInsertElement(b, v, L.LLVMBuildUIToFP(b, n, f32, ""), L.LLVMConstInt(i32, k, 0), "");
+  }
+  return v;
+}
+static int airc_sample_offsets(LRef mod) {
+  LRef b = NULL; int done = 0;
+  AIRC_EACH_INSTRUCTION(mod, f, bb, in, next) {
+    LRef callee = L.LLVMIsACallInst(in) ? L.LLVMGetCalledValue(in) : NULL;
+    const char *nm = callee ? air_name(callee) : "";
+    if (!air_prefix(nm, "air.sample_") && !air_prefix(nm, "air.gather_")) continue;
+    unsigned na = L.LLVMGetNumArgOperands(in), coord = 0, off = 0;
+    for (unsigned k = 2; k < na && !coord; k++) {  // the coordinate: the first float vector after texture and sampler
+      LRef t = L.LLVMTypeOf(L.LLVMGetOperand(in, k));
+      if (L.LLVMGetTypeKind(t) == LK_VECTOR && L.LLVMGetTypeKind(L.LLVMGetElementType(t)) == LKC_FLOAT) coord = k;
+    }
+    for (unsigned k = coord + 1; coord && k < na && !off; k++) {  // the offset: the next i32 vector of as many lanes
+      LRef t = L.LLVMTypeOf(L.LLVMGetOperand(in, k)), ct = L.LLVMTypeOf(L.LLVMGetOperand(in, coord));
+      if (L.LLVMGetTypeKind(t) == LK_VECTOR && L.LLVMGetVectorSize(t) == L.LLVMGetVectorSize(ct) &&
+          L.LLVMGetTypeKind(L.LLVMGetElementType(t)) == LK_INTEGER)
+        off = k;
+    }
+    LRef o = off ? L.LLVMGetOperand(in, off) : NULL;
+    int mode = o && !L.LLVMIsConstant(o) ? airc_one_level_sampler(L.LLVMGetOperand(in, 1)) : 0;
+    if (!mode || na > 32) continue;
+    if (!b) b = L.LLVMCreateBuilderInContext(L.LLVMGetModuleContext(mod));
+    L.LLVMPositionBuilderBefore(b, in);
+    LRef c = L.LLVMGetOperand(in, coord), size = NULL;
+    if (mode == 1 && !(size = airc_level0_size(b, mod, in, nm, L.LLVMGetVectorSize(L.LLVMTypeOf(c))))) continue;
+    LRef d = LC.LLVMBuildSIToFP(b, o, L.LLVMTypeOf(c), "");
+    if (size) d = L.LLVMBuildFDiv(b, d, size, "");  // normalized: in units of level 0's texels
+    LRef nc = L.LLVMBuildFAdd(b, c, d, "");
+    // the call is rebuilt with the two operands changed: setting them in place keeps every attribute and flag
+    LRef args[32];
+    for (unsigned k = 0; k < na; k++) args[k] = L.LLVMGetOperand(in, k);
+    args[coord] = nc; args[off] = LC.LLVMConstNull(L.LLVMTypeOf(o));
+    LRef call = L.LLVMBuildCall2(b, LC.LLVMGetCalledFunctionType(in), callee, args, na, "");
+    L.LLVMSetTailCall(call, L.LLVMIsTailCall(in));
+    air_copy_attrs(in, call, FN_INDEX, FN_INDEX, 1); air_copy_attrs(in, call, 0, 0, 1);
+    for (unsigned k = 0; k < na; k++) air_copy_attrs(in, call, k + 1, k + 1, 1);
+    size_t nmd; LRef md = L.LLVMInstructionGetAllMetadataOtherThanDebugLoc(in, &nmd);
+    for (unsigned k = 0; k < nmd; k++)
+      L.LLVMSetMetadata(call, L.LLVMValueMetadataEntriesGetKind(md, k),
+                        L.LLVMMetadataAsValue(L.LLVMGetModuleContext(mod), L.LLVMValueMetadataEntriesGetMetadata(md, k)));
+    if (md) L.LLVMDisposeValueMetadataEntries(md);
+    L.LLVMReplaceAllUsesWith(in, call);
+    L.LLVMInstructionEraseFromParent(in);
+    done++;
+  }
+  if (b) L.LLVMDisposeBuilder(b);
+  return done;
+}
+
+// 64-bit shifts on 32-bit halves. X and the result are i64; N (i64 or i32) is taken modulo 64 (LLVM: an amount of 64
+// or more gives poison, so any result is the shift's). OP: OPC_SHL, OPC_LSHR or OPC_ASHR.
+static LRef airc_shift64(LRef b, LRef ctx, int op, LRef x, LRef n) {
+  LRef i32 = L.LLVMInt32TypeInContext(ctx), v2 = LC.LLVMVectorType(i32, 2), z = L.LLVMConstInt(i32, 0, 0);
+  LRef c31 = L.LLVMConstInt(i32, 31, 0), c32 = L.LLVMConstInt(i32, 32, 0);
+  LRef h = L.LLVMBuildBitCast(b, x, v2, "");
+  LRef lo = L.LLVMBuildExtractElement(b, h, z, ""), hi = L.LLVMBuildExtractElement(b, h, L.LLVMConstInt(i32, 1, 0), "");
+  if (L.LLVMGetIntTypeWidth(L.LLVMTypeOf(n)) != 32) n = L.LLVMBuildTrunc(b, n, i32, "");
+  LRef k = LC.LLVMBuildAnd(b, n, L.LLVMConstInt(i32, 63, 0), ""), k31 = LC.LLVMBuildAnd(b, k, c31, "");
+  LRef small = L.LLVMBuildICmp(b, ICMP_ULT_, k, c32, ""), kz = L.LLVMBuildICmp(b, ICMP_EQ, k, z, "");
+  LRef back = LC.LLVMBuildAnd(b, LC.LLVMBuildSub(b, c32, k, ""), c31, "");  // 32 - k, for 0 < k < 32
+  LRef nlo, nhi;
+  if (op == OPC_SHL) {
+    LRef carry = L.LLVMBuildSelect(b, kz, z, LC.LLVMBuildLShr(b, lo, back, ""), "");
+    LRef lk = LC.LLVMBuildShl(b, lo, k31, "");
+    nlo = L.LLVMBuildSelect(b, small, lk, z, "");
+    nhi = L.LLVMBuildSelect(b, small, LC.LLVMBuildOr(b, LC.LLVMBuildShl(b, hi, k31, ""), carry, ""), lk, "");
+  } else {
+    int a = op == OPC_ASHR;
+    LRef carry = L.LLVMBuildSelect(b, kz, z, LC.LLVMBuildShl(b, hi, back, ""), "");
+    LRef hk = a ? LC.LLVMBuildAShr(b, hi, k31, "") : LC.LLVMBuildLShr(b, hi, k31, "");
+    nlo = L.LLVMBuildSelect(b, small, LC.LLVMBuildOr(b, LC.LLVMBuildLShr(b, lo, k31, ""), carry, ""), hk, "");
+    nhi = L.LLVMBuildSelect(b, small, hk, a ? LC.LLVMBuildAShr(b, hi, c31, "") : z, "");
+  }
+  LRef r = L.LLVMBuildInsertElement(b, L.LLVMGetUndef(v2), nlo, z, "");
+  r = L.LLVMBuildInsertElement(b, r, nhi, L.LLVMConstInt(i32, 1, 0), "");
+  return L.LLVMBuildBitCast(b, r, LC.LLVMInt64TypeInContext(ctx), "");
+}
+// The Intel runtime's float to 64-bit integer block (air_convert_{u,s}_i64_f_f32; the f16 blocks extend to float
+// first), operation for operation, with its one 64-bit shift (the 24-bit significand by exponent - 150) on halves:
+//   t = copysign(trunc(|x|), x) when |x| <= 2^23, else x;  e = exponent of |t|;  m = significand of |t| with its 1
+//   r = e < 150 ? (bits(|t| + 2^23) & 0x7fffff) : m << ((e + 42) & 63)
+//   unsigned: e < 191 ? r : 2^63, and 0 for a NaN;  signed: e < 190 ? (t > 0 ? r : -r) : -2^63
+static LRef airc_cvt64(LRef b, LRef mod, LRef x, int sign) {
+  LRef ctx = L.LLVMGetModuleContext(mod), f32 = L.LLVMFloatTypeInContext(ctx), i32 = L.LLVMInt32TypeInContext(ctx);
+  LRef i64 = LC.LLVMInt64TypeInContext(ctx);
+  if (L.LLVMGetTypeKind(L.LLVMTypeOf(x)) == LKC_HALF) x = LC.LLVMBuildFPExt(b, x, f32, "");
+  LRef fabs_ = air_decl(mod, "air.fabs.f32", f32, &f32, 1), rint_ = air_decl(mod, "air.rint.f32", f32, &f32, 1);
+  LRef ft = L.LLVMGlobalGetValueType(fabs_), two23 = L.LLVMConstReal(f32, 8388608.0);
+  LRef a = L.LLVMBuildCall2(b, ft, fabs_, &x, 1, ""), r = L.LLVMBuildCall2(b, L.LLVMGlobalGetValueType(rint_), rint_, &a, 1, "");
+  LRef t = L.LLVMBuildFSub(b, r, L.LLVMBuildSelect(b, L.LLVMBuildFCmp(b, FCMP_OGT_, r, a, ""), L.LLVMConstReal(f32, 1.0),
+                                                   L.LLVMConstReal(f32, 0.0), ""), "");
+  LRef sgn = LC.LLVMBuildAnd(b, L.LLVMBuildBitCast(b, x, i32, ""), L.LLVMConstInt(i32, 0x80000000u, 0), "");
+  LRef v = L.LLVMBuildBitCast(b, LC.LLVMBuildOr(b, L.LLVMBuildBitCast(b, t, i32, ""), sgn, ""), f32, "");
+  LRef w = L.LLVMBuildSelect(b, L.LLVMBuildFCmp(b, FCMP_OGT_, a, two23, ""), x, v, "");
+  LRef aw = L.LLVMBuildCall2(b, ft, fabs_, &w, 1, ""), bits = L.LLVMBuildBitCast(b, aw, i32, "");
+  LRef m = LC.LLVMBuildOr(b, LC.LLVMBuildAnd(b, bits, L.LLVMConstInt(i32, 0x7fffff, 0), ""), L.LLVMConstInt(i32, 0x800000, 0), "");
+  LRef e0 = LC.LLVMBuildLShr(b, bits, L.LLVMConstInt(i32, 23, 0), ""), e = LC.LLVMBuildAnd(b, e0, L.LLVMConstInt(i32, 255, 0), "");
+  LRef k = LC.LLVMBuildAdd(b, e0, L.LLVMConstInt(i32, 42, 0), "");
+  LRef sh = airc_shift64(b, ctx, OPC_SHL, L.LLVMBuildZExt(b, m, i64, ""), k);
+  LRef sm = LC.LLVMBuildAnd(b, L.LLVMBuildBitCast(b, L.LLVMBuildFAdd(b, aw, two23, ""), i32, ""), L.LLVMConstInt(i32, 0x7fffff, 0), "");
+  LRef res = L.LLVMBuildSelect(b, L.LLVMBuildICmp(b, ICMP_ULT_, e, L.LLVMConstInt(i32, 150, 0), ""), L.LLVMBuildZExt(b, sm, i64, ""), sh, "");
+  LRef min = L.LLVMConstInt(i64, 0x8000000000000000ull, 0);
+  if (sign) {
+    LRef neg = LC.LLVMBuildSub(b, L.LLVMConstInt(i64, 0, 0), res, "");
+    res = L.LLVMBuildSelect(b, L.LLVMBuildFCmp(b, FCMP_OGT_, w, L.LLVMConstReal(f32, 0.0), ""), res, neg, "");
+    return L.LLVMBuildSelect(b, L.LLVMBuildICmp(b, ICMP_ULT_, e, L.LLVMConstInt(i32, 190, 0), ""), res, min, "");
+  }
+  res = L.LLVMBuildSelect(b, L.LLVMBuildICmp(b, ICMP_ULT_, e, L.LLVMConstInt(i32, 191, 0), ""), res, min, "");
+  return L.LLVMBuildSelect(b, L.LLVMBuildFCmp(b, FCMP_UNO_, x, x, ""), L.LLVMConstInt(i64, 0, 0), res, "");
+}
+// air.convert.{u,s}.{i64,vNi64}.f.{f32,f16,vNf32,vNf16}: the sign (0 unsigned, 1 signed), else -1.
+static int airc_cvt64_name(const char *nm) {
+  int s = air_prefix(nm, "air.convert.s.") ? 1 : air_prefix(nm, "air.convert.u.") ? 0 : -1;
+  if (s < 0) return -1;
+  const char *p = nm + 14;
+  if (p[0] == 'v' && p[1] >= '2' && p[1] <= '4') p += 2;
+  if (!air_prefix(p, "i64.f.")) return -1;
+  p += 6;
+  if (p[0] == 'v' && p[1] >= '2' && p[1] <= '4') p += 2;
+  return !strcmp(p, "f32") || !strcmp(p, "f16") ? s : -1;
+}
+static int airc_shifts64(LRef mod) {
+  LRef ctx = L.LLVMGetModuleContext(mod), b = NULL; int done = 0;
+  AIRC_EACH_INSTRUCTION(mod, f, bb, in, next) {
+    int op = L.LLVMGetInstructionOpcode(in);
+    LRef callee = L.LLVMIsACallInst(in) ? L.LLVMGetCalledValue(in) : NULL;
+    int cv = callee && L.LLVMGetNumArgOperands(in) == 1 ? airc_cvt64_name(air_name(callee)) : -1;
+    LRef t = L.LLVMTypeOf(in), r = NULL;
+    if (cv < 0 && !((op == OPC_SHL || op == OPC_LSHR || op == OPC_ASHR) && L.LLVMGetTypeKind(t) == LK_INTEGER &&
+                    L.LLVMGetIntTypeWidth(t) == 64 && !L.LLVMIsConstant(L.LLVMGetOperand(in, 1))))
+      continue;
+    if (!b) b = L.LLVMCreateBuilderInContext(ctx);
+    L.LLVMPositionBuilderBefore(b, in);
+    if (cv < 0) r = airc_shift64(b, ctx, op, L.LLVMGetOperand(in, 0), L.LLVMGetOperand(in, 1));
+    else if (L.LLVMGetTypeKind(t) != LK_VECTOR) r = airc_cvt64(b, mod, L.LLVMGetOperand(in, 0), cv);
+    else {
+      LRef x = L.LLVMGetOperand(in, 0), i32 = L.LLVMInt32TypeInContext(ctx);
+      r = L.LLVMGetUndef(t);
+      for (unsigned k = 0; k < L.LLVMGetVectorSize(t); k++) {
+        LRef idx = L.LLVMConstInt(i32, k, 0);
+        r = L.LLVMBuildInsertElement(b, r, airc_cvt64(b, mod, L.LLVMBuildExtractElement(b, x, idx, ""), cv), idx, "");
+      }
+    }
+    L.LLVMReplaceAllUsesWith(in, r);
+    L.LLVMInstructionEraseFromParent(in);
+    done++;
+  }
+  if (b) L.LLVMDisposeBuilder(b);
+  for (LRef f = L.LLVMGetFirstFunction(mod), nf; f; f = nf) {  // the conversion declarations, once unused
+    nf = L.LLVMGetNextFunction(f);
+    if (L.LLVMIsDeclaration(f) && airc_cvt64_name(air_name(f)) >= 0 && !L.LLVMGetFirstUse(f)) L.LLVMDeleteFunction(f);
+  }
+  return done;
+}
+
+static int airc_unsupported(LRef mod) {
+  if (airc_llvm()) return 0;
+  int gfx = airc_graphics(mod);
+  AIRC_EACH_INSTRUCTION(mod, f, bb, in, next) {
+    LRef callee = L.LLVMIsACallInst(in) ? L.LLVMGetCalledValue(in) : NULL;
+    if (callee && LC.LLVMIsAConstantExpr(callee) && LC.LLVMGetConstOpcode(callee) == OPC_BITCAST &&
+        LC.LLVMIsAFunction(L.LLVMGetOperand(callee, 0))) {
+      LRef ct = LC.LLVMGetCalledFunctionType(in), dt = L.LLVMGlobalGetValueType(L.LLVMGetOperand(callee, 0));
+      unsigned n = L.LLVMCountParamTypes(ct), same = n == L.LLVMCountParamTypes(dt) && n <= 64;
+      if (same) {
+        LRef a[64], d[64]; L.LLVMGetParamTypes(ct, a); L.LLVMGetParamTypes(dt, d);
+        for (unsigned k = 0; k < n && same; k++) same = a[k] == d[k];
+      }
+      if (!same) return air_refuse("a call through a function cast to another parameter list", air_name(L.LLVMGetOperand(callee, 0)));
+    }
+    if (gfx && L.LLVMGetInstructionOpcode(in) == OPC_LOAD && L.LLVMGetTypeKind(L.LLVMTypeOf(in)) == LK_POINTER && L.LLVMGetFirstUse(in) &&
+        L.LLVMGetPointerAddressSpace(L.LLVMTypeOf(L.LLVMGetOperand(in, 0))) == 1)
+      return air_refuse("a pointer loaded from device memory in a vertex or fragment function", air_name(f));
+  }
+  return 0;
+}
+// The translations above; the number of forms translated, logged.
+static int airc_translate(int i, LRef mod) {
+  if (airc_llvm()) return 0;
+  int gfx = airc_graphics(mod), fx = airc_float_xchg(mod), at = airc_atomics(mod), nc = gfx ? airc_null_compares(mod) : 0;
+  int us = airc_unaligned_stores(mod), so = airc_sample_offsets(mod), sh = gfx ? airc_shifts64(mod) : 0;
+  if (fx || at || nc || us || so || sh)
+    say("[standin] #%d air: %d float exchange(s), %d atomic declaration(s) to the legacy form, %d constant null compare(s), "
+        "%d unaligned float store(s), %d run-time sample offset(s), %d 64-bit shift(s) or conversion(s) translated\n",
+        i, fx, at, nc, us, so, sh);
+  return fx + at + nc + us + so + sh;
 }
