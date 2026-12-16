@@ -209,7 +209,7 @@ static NSString *compile(id<MTLDevice> dev, id<MTLLibrary> lib, id<MTLFunction> 
       // colour attachment 0 BGRA8; Metal's validation names what else the fragment needs: every attachment (it reads
       // one beyond 0), a format with fewer components (R32Float), or an integer one
       NSMutableArray *partners = [NSMutableArray arrayWithObject:partnerV];
-      NSString *err = nil;
+      NSString *err = nil, *linkErr = nil;
       MTLPixelFormat pf = MTLPixelFormatBGRA8Unorm;
       int attachments = 1, adjust = 0; BOOL depth = NO;
       for (NSUInteger k = 0; k < partners.count; k++) {
@@ -235,7 +235,12 @@ static NSString *compile(id<MTLDevice> dev, id<MTLLibrary> lib, id<MTLFunction> 
           else again = NO;
           if (again) { adjust++; k--; continue; }
         }
-        if ([err rangeOfString:@"Link failed"].location == NSNotFound) return err;  // the fragment's own result
+        if ([err rangeOfString:@"Link failed"].location == NSNotFound) {
+          if (!k) return err;  // the fragment's own result
+          err = linkErr;       // the fragment compiled with census_vertex: this vertex stage's own failure, the next one
+          continue;
+        }
+        linkErr = err;
         if (!k) [partners addObjectsFromArray:library_vertices(lib, f.name)];
       }
       *stage = @"fragment-no-partner";
