@@ -46,6 +46,7 @@ static id<MTLDevice> device(void) {
 }
 static id<MTLDevice> dev;
 static int bad;
+static int gNoLibrary;   // a library expected to compile did not (the legacy frontend on a 3.1 construct)
 static int gPreciseFast;  // precise41: fast math with precise fp32 functions
 static id<MTLLibrary> library(NSString *src, MTLLanguageVersion v, const char *tag, int want) {
   MTLCompileOptions *o = [MTLCompileOptions new];
@@ -54,11 +55,10 @@ static id<MTLLibrary> library(NSString *src, MTLLanguageVersion v, const char *t
   NSError *e = nil;
   id<MTLLibrary> l = [dev newLibraryWithSource:src options:o error:&e];
   fprintf(stdout, "[probe] library %s %s %s\n", tag, l ? "ok" : "fail", e && !l ? e.localizedDescription.UTF8String : "");
-  if (!!l != want) bad++;
+  if (!!l != want) { bad++; if (!l) gNoLibrary = 1; }
   return l;
 }
 // WANT: 1 the pipeline is made; 0 it is refused (a failed compile with an error, never a crash); NEEDLE: the error says it
-static int gNoLibrary;
 static void pipeline(id<MTLFunction> f, MTLLinkedFunctions *lf, const char *tag, int want, const char *needle) {
   if (!f) { fprintf(stdout, "[probe] pipeline %s skipped: no function\n", tag); bad++; gNoLibrary = 1; return; }
   NSError *e = nil;

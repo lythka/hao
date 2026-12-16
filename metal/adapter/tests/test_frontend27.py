@@ -184,7 +184,7 @@ class Frontend27(T['Harness']):
         self.assertIn('frontend27=1', parts['1'])
 
 
-PROBE_CASES = ('version41', 'version30', 'basic41', 'bfloat', 'unused', 'unreachable', 'linked')
+PROBE_CASES = ('version41', 'version30', 'basic41', 'precise41', 'bfloat', 'unused', 'unreachable', 'linked')
 
 
 @unittest.skipUnless(T['have_clang']() and all(os.environ.get(k) for k in
@@ -193,7 +193,7 @@ PROBE_CASES = ('version41', 'version30', 'basic41', 'bfloat', 'unused', 'unreach
 class Replay(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.tmp = Path(tempfile.mkdtemp())
+        cls.tmp = Path(tempfile.mkdtemp()).resolve()     # the sandbox profile names real paths
         cls.hr, cls.b = Path(os.environ['METAL_ADAPTER_HOSTRT']), Path(os.environ['METAL_ADAPTER_BUNDLE'])
         cls.native = Path(os.environ['METAL_ADAPTER_NATIVE'])
         cls.probe = cls.tmp / 'frontend27_probe'
@@ -231,7 +231,8 @@ class Replay(unittest.TestCase):
                                               'Versions/32023/Libraries/MTLCompilerOS.dylib'),
                    HAO_METAL27_INTERNAL='1', MTL_MONOLITHIC_COMPILER='1', HAO_FE_MODULE_CACHE=f'{out}/tmp/metalfe',
                    HAO_DOWNGRADE_TEMPLATE=f'{b}/lib/downgrade-template.req7', HAO_STANDIN_DUMP=f'{out}/dump',
-                   HAO_REPLY_CACHE='0', **extra)
+                   HAO_REPLY_CACHE='0')
+        env.update(extra)
         if (h / 'dl/libhaoMetalCompilerCompat.dylib').exists():
             env['HAO_METAL_COMPAT'] = f'{h}/dl/libhaoMetalCompilerCompat.dylib'
         r = subprocess.run(['/usr/bin/sandbox-exec', '-p', profile, '/usr/bin/env', '-i',
@@ -282,6 +283,24 @@ class Replay(unittest.TestCase):
         st, log, _ = self.run_case('version30', 'version30-on', HAO_STANDIN_FRONTEND27='1')
         self.assertEqual(st, 'PASS', log[-3000:])
         self.assertIn('route legacy', log)
+
+    def test_precise_fp32_functions_reach_the_backend_without_fast_math(self):
+        st, log, dump = self.run_case('precise41', 'precise', HAO_STANDIN_FRONTEND27='1')
+        self.assertEqual(st, 'PASS', log[-3000:])
+        self.assertIn('compiled as -fmetal-math-mode=safe', log)
+        _, ll = self.reply_air(dump, 'precise41')
+        self.assertIn('call float @air.sin.f32', ll)                 # precise, not air.fast_sin, not marked fast
+        self.assertNotIn('call fast', ll)
+        self.assertIn('air.compile.fast_math_disable', ll)
+        r = (dump / '002.reply7').read_bytes()                       # 31001's downgrade of the stage
+        at = r.find(b'\xde\xc0\x17\x0b')
+        off, size = struct.unpack_from('<II', r, at + 8)
+        down = self.tmp / 'precise-down.bc'
+        down.write_bytes(r[at:at + off + size])
+        ll = subprocess.run(['xcrun', 'air-opt', '-S', str(down), '-o', '-'], capture_output=True, text=True, check=True).stdout
+        self.assertIn('call float @air.sin.f32', ll)
+        self.assertIn('fast_math_disable', ll)
+        self.assertNotIn('"unsafe-fp-math"="true"', ll)
 
     def test_switch_off_keeps_31001s_answers(self):
         for case in ('bfloat', 'unused', 'unreachable', 'linked'):     # 3.1 and later constructs: 31001 cannot
