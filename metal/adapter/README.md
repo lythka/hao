@@ -64,6 +64,14 @@ installs them.
      whole tail checks: an end offset pointing at the table, the table's end = its start + 8 + 36 × count, and the
      trailing length ending the blob exactly. Fragment blobs are the same for both readers and are left alone.
      `HAO_STANDIN_REFLECTION=0` turns it off (A/B).
+   - 27's serialized vertex descriptor in 3802's layout. A post-tessellation vertex function's vertex descriptor and
+     a kernel's stage-input descriptor travel in the request (header words 6/7); 27's Metal writes 16 bytes per buffer
+     layout (a fourth u32 after the stride, 0), MetalOld and 3802 12 (buffer index and step function, step rate,
+     stride). With two or more layouts 3802 read the second stride from the step rate ("Vertex buffer stride is not a
+     multiple of 4 bytes": CoreRE's vsRealityPbrOpenSubdiv, control points and per-patch data in two buffers; a kernel
+     with two stage-input buffers alike). The stand-in writes each layout in 12 bytes; the record is then MetalOld's
+     byte for byte (host control, the same pipelines). A nonzero fourth word is refused. `HAO_STANDIN_LAYOUTS=0` sends
+     27's form (A/B).
    - AIR translation and check ([src/airpass.c](src/airpass.c), with the C API of 27's own GPUCompiler 32023
      `libLLVM.dylib`). Before the downgrade, on 27's module:
      - sampler-form texture reads (since the macOS 26 target every `air.read_{texture,depth}_*` takes the builtin
@@ -120,14 +128,44 @@ installs them.
        - a sample or gather whose offset is known only at run time (PortraitFilters' cube erode/dilate,
          CoreRE3DGSFoundation's ComputeRefinementWeight) with a constexpr sampler that reads one level: the offset is
          added to the coordinate (pixel coordinates; divided by level 0's size in normalized coordinates without a
-         mip filter) and the offset operand is zero.
+         mip filter) and the offset operand is zero. A sampler parameter of an internal function counts when every
+         call passes such a sampler of the same kind (QuartzCore's simple_rim_*: a helper sampling a disc of run-time
+         radius; 3802 failed without a message).
+       - in a vertex or fragment function, private memory of one or two 16-bit lanes (i16, half, and their 2-vectors)
+         indexed at run time (CoreRE's vsSdfFont, a ushort2 corner table; the backend ends the process loading it, or
+         "Cannot select" a 16-bit extending load; kernels compile it): held in 32-bit lanes (stores zero-extend, loads
+         truncate; a scalar's load volatile, else the backend narrows it back).
        - in a vertex or fragment function, a 64-bit shift by an amount known at run time, in the module or in the
          runtime's float to 64-bit integer blocks (MagnifierSupport's person fragments, "Cannot select: shl_parts";
          kernels compile it): done on 32-bit halves; such a conversion becomes the block's own computation with that
          shift.
+       - in a fragment function, a byte store at the buffer plus a fragment input (a flat integer, `[[sample_id]]`,
+         `[[primitive_id]]`; CoreRE's fsFragmentQuery): 3802 builds the byte's compare-and-exchange loop in the
+         register holding the address, there the pixel shader's input register, which IGIL does not let it write
+         (the compile fails without a message). The input is copied first (`air.max.u.i32(q, 0)`, which LLVM does not
+         fold), so the address is a temporary (tests/bytes_gpu.m: 27's results byte for byte).
+       - refused: a sample or gather whose texel offset is known only at run time with a sampler that is not a
+         constexpr one reading one level (CoreRE's fsOverdrawHeatmap, the viewport index as offset with a mipmapped
+         sampler) whose value comes from outside the function's own arithmetic (an argument, a load, a call that is
+         not arithmetic): the sampler message takes the offset as an immediate, and the level it counts texels in is
+         the hardware's choice. An offset built from constants and loop counters alone is left to 3802, which unrolls
+         such loops into constant offsets (MPSImage, AvatarKit, VFX, MetalFX, VectorKit, Chess: 260 such functions
+         compile).
        On this Mac's GPU every probe's translation gives 27's own results byte for byte (tests/crash_gpu.m: kernels,
        and a render pass whose fragment writes a buffer; float to 64-bit conversions with values in range, where
-       27's and the Intel runtime's results are defined alike).
+       27's and the Intel runtime's results are defined alike; run-time offsets with a normalized linear sampler on a
+       13x7 texture). With repeat or mirrored_repeat addressing and offsets past the edge of a non-power-of-two
+       texture, 27's own build on this Mac's GPU departs from MSL's definition (offset added in texels, then
+       addressing) while the translation matches a CPU computation of it (measured, 13x7, offsets ±5).
+     - calls the runtime has no block for whose meaning is a plain operation here: `coherent(device)` loads and
+       stores (`air.load.device_coherent`, `air.store.device_coherent`: MPSCore's and MPSNDArray's scans) become
+       volatile loads and stores, as the runtime's own atomic load and store blocks are (the data port reaches device
+       memory through the GPU-wide L3); MetalTools' `mtl.force_not_checked.load.*` (a load shader validation does not
+       check) a load; a rasterization rate map's decoder (`air.map_screen_to_physical_coordinates`,
+       `air.map_physical_to_screen_coordinates`: CoreRE, SceneKit, CoreComposite, Vista, SpatialConnect,
+       CoreRE3DGSFoundation) the coordinate itself: the device answers `supportsRasterizationRateMapWithLayerCount:` NO
+       and `newRasterizationRateMapWithDescriptor:` nil, so every pass it draws has no rate map, where physical and
+       screen coordinates are the same.
      - `bfloat` (MLX's, Morpheus's and MPSNDArray's kernels): 31001 passes the type through and 3802's reader ends
        the process on it ("Invalid value"). Every bfloat becomes i16, its storage, and arithmetic on it is done in
        float: a load widens exactly (`zext << 16`), a store rounds to nearest even (NaN kept quiet; a subnormal
@@ -164,10 +202,25 @@ installs them.
          memory nothing on this GPU writes. One guarded by a function constant that is false is gone after
          specialization (VectorKit's).
        - a kernel's write to a texture it reads from device or constant memory (a texture held in an argument
-         buffer, followed through GEPs, casts, phis and selects to an `air.write_*` or texture atomic): 3802 ends the
-         process (`SelectionDAGBuilder::LowerCallTo`, MXI's tile packers) or fails ("Compilation failed", MetalOld's
-         own route alike). Kernels sample textures and use buffers and samplers from argument buffers, and write
+         buffer, followed through GEPs, casts, phis and selects, into and out of aggregates such as
+         `metal::texture2d`, into the parameters of the functions it is passed to and out of their returns, to an
+         `air.write_*` or texture atomic): 3802 ends the process (`SelectionDAGBuilder::LowerCallTo`, MXI's tile
+         packers) or fails ("Compilation failed", MetalOld's own route alike; CoreComposite's 18 copy and blur kernels
+         that write it in a callee failed silently before the check followed calls). No lowering: the argument-buffer
+         support binds such textures for reads only (metal/shims/argbuf: a typed UAV write through an argument-buffer
+         handle is its open problem 4), so the write would need a writable binding the driver side does not make. Kernels sample textures and use buffers and samplers from argument buffers, and write
          textures they keep in their own memory (CCPortrait's).
+       - what the device answers NO to, with that answer in the reason (census class `refused-device-feature`):
+         indirect command buffers (`air.*_compute_command`, `*_render_command`; `supportsGFXIndirectCommandBuffers` and
+         `supportsCMPIndirectCommandBuffers` NO: MetalTools' ICB support, Vista), tensors (`air.*_tensor*`;
+         `newTensorWithDescriptor:` nil: MPSNDArray), simdgroup asynchronous copies (`simdgroup_async_copy`, events;
+         Apple families NO: MPSMatrix, MPSNDArray), texture atomics (`air.atomic_*_texture_*`; Mac2 and Metal3 NO:
+         MetalFX), and two Apple GPU forms with no HD 4000 form: shader validation's `air.get_private_data`
+         (MetalTools) and block texture reads (`air.block_read_texture_*`, MPSImage). The runtime has no block for any
+         of them; before, a failed compile named the missing block.
+       - a fragment's `[[stencil]]` output (stencil export: CoreRE's `fsSFBStencilBreakthrough`, `fsSeparateStencil`,
+         `fsMXIStencilAlpha`): Gen7's pixel shader writes no stencil value (stencil export came with Gen9) and 3802
+         fails such a fragment without a message; dropping the output would draw a wrong stencil.
        - a call through a function cast to another parameter list (CoreRE's fsBlurTransparent: IGIL ends the
          process; which argument goes to which parameter is not defined), and in a vertex or fragment function a
          pointer loaded from device memory (MetalTools' ICB validation: the Intel compiler has no binding for it in
@@ -302,6 +355,15 @@ installs them.
      - each visible function gets the index 1 + its place in the request's list (0: the null function); a table is
        a device buffer of u32, [0] its size, [1 + i] entry i's index; the table argument becomes a read-only `uint`
        buffer argument at the same location (the opaque table type gets the body `{ i32 }`);
+     - a stage that only calls NAME gets the record's definition linked under the reference's name, so the linker
+       pairs them and maps the record's struct types onto the stage's where their bodies match (an opaque one of the
+       stage takes the record's body); where they do not (a library and its client built against two versions of a
+       header: VFX's `system_treatment_parameters`, whose pointers point to structs with other fields in
+       CinematicCommunication's, WeatherUI's and DynamicBackgroundPoster's custom shaders), the call through the
+       linker's function cast becomes a direct call with those pointer arguments cast (parameter lists that differ only
+       in pointer types of the same address space, the same return type): the same addresses, read by the callee
+       with its own types, as Apple's compilers do. IGIL ends the process on a call through a function cast;
+       airpass.c refuses any other;
      - a call of `NAME.MTL_VISIBLE_FN_REF` calls NAME directly; any other use is NAME's index; every indirect call
        becomes a call of a dispatcher per function type (a switch over the visible functions of exactly that type,
        the type's zero for any other index); NAME not linked is Metal's "unresolved visible function reference:
@@ -313,8 +375,9 @@ installs them.
        the count.
      Checks ([tests/test_fnptr.py](tests/test_fnptr.py)): tests/air/fnptr.metal's kernels (a table of one type, two
      tables of two types, taken addresses, a void function writing through its pointer, a private function, the
-     table's size and null test) lowered and run on this Mac's GPU with 27's own compiler, tables as buffers of
-     indices: 7 of 7 checks, 64 of 64 threads each; the same kernels with 27's own function pointers (linked functions,
+     table's size and null test, a private function whose parameter points to another version of a struct than the
+     kernel's) lowered and run on this Mac's GPU with 27's own compiler, tables as buffers of indices: 8 of 8 checks,
+     64 of 64 threads each; the same kernels with 27's own function pointers (linked functions,
      handles, tables): the same results ([tests/fnptr_gpu.m](tests/fnptr_gpu.m)). The two requests of the capture set
      that link functions (MPSNDArray's `ndArrayConvolution2D`, 10 private functions; a RenderBox fragment, 1) compile
      through 31001 and 3802 (status 0, 15,496 and 36,968 B replies); with 31001's own loader (`HAO_STANDIN_LINK=1`,

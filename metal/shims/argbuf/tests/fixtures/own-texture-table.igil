@@ -1,0 +1,324 @@
+	PROGRAM
+	SHADER own_texture_table
+
+	VERSION_3_0
+
+	DCL_THREADGROUP VARIABLE;
+
+	DCL_UAVRAW u0, TRUE =
+	{
+	  KERNEL_ARGUMENT, 4,
+	  LOCATION_INDEX, 0, 0,
+	  EMULATION_ARGUMENT, FALSE,
+	  STRIDE, 4, 4
+	};
+
+	DCL_UAVRAW u1, TRUE =
+	{
+	  KERNEL_ARGUMENT, 5,
+	  LOCATION_INDEX, 1, 0,
+	  EMULATION_ARGUMENT, FALSE,
+	  STRIDE, 4, 4
+	};
+
+	DCL_UAVRAW u2, TRUE =
+	{
+	  KERNEL_ARGUMENT, 6,
+	  LOCATION_INDEX, 2, 0,
+	  EMULATION_ARGUMENT, FALSE,
+	  STRIDE, 16, 16
+	};
+
+	DCL_RESOURCE t0, 2D, FLOAT =
+	{
+	  KERNEL_ARGUMENT, 0,
+	  LOCATION_INDEX, 0, 0,
+	  EMULATION_ARGUMENT, FALSE,
+	  SAMPLER_NUM, [4294967295]
+	};
+
+	DCL_RESOURCE t1, 2D, FLOAT =
+	{
+	  KERNEL_ARGUMENT, 1,
+	  LOCATION_INDEX, 0, 1,
+	  EMULATION_ARGUMENT, FALSE,
+	  SAMPLER_NUM, [4294967295]
+	};
+
+	DCL_RESOURCE t2, 2D, FLOAT =
+	{
+	  KERNEL_ARGUMENT, 2,
+	  LOCATION_INDEX, 0, 2,
+	  EMULATION_ARGUMENT, FALSE,
+	  SAMPLER_NUM, [4294967295]
+	};
+
+	DCL_RESOURCE t3, 2D, FLOAT =
+	{
+	  KERNEL_ARGUMENT, 3,
+	  LOCATION_INDEX, 0, 3,
+	  EMULATION_ARGUMENT, FALSE,
+	  SAMPLER_NUM, [4294967295]
+	};
+
+	DCL_TPM m0, 32;
+
+	DCL_TPM m1, 32;
+
+	DCL_TPM m2, 16;
+
+	DCL_TPM m3, 16;
+
+	DCL_INPUT i0.xyz, THREAD_ID;
+
+	DCL_TEMPS r0..r219;
+	ADDRESS_OF r0, u0;
+	ADDRESS_OF r1, u1;
+	ADDRESS_OF r2, u2;
+	MOV r3.x, i0.x;
+	ADDRESS_OF r4, m0;
+	ADDRESS_OF r5, m1;
+	ADDRESS_OF r6, m2;
+	ADDRESS_OF r7, m3;
+
+
+
+	MOV r219.x, 1;
+	MOV r18.x, 0;
+	MOV_SWZ r19, r18.x, r18.x, r18.x, r18.x;
+	MOV r20, r19;
+	MOV r21, r20;
+	MOV r22, r4;
+	STORE_RAW_PTR m0.xy, r22, r21;
+	MOV r23.x, 1;
+	MOV_SWZ r24, r23.x, r18.x, r18.x, r18.x;
+	MOV r25, r24;
+	MOV r26, r25;
+	MOV r27.x, 8;
+	MOV_SWZ r28, r27.x, r18.x, r18.x, r18.x;
+	MOV r29, r28;
+	LADD r30, r22, r29;
+	STORE_RAW_PTR m0.xy, r30, r26;
+	MOV r31.x, 2;
+	MOV_SWZ r32, r31.x, r18.x, r18.x, r18.x;
+	MOV r33, r32;
+	MOV r34, r33;
+	MOV r35.x, 16;
+	MOV_SWZ r36, r35.x, r18.x, r18.x, r18.x;
+	MOV r37, r36;
+	LADD r38, r22, r37;
+	STORE_RAW_PTR m0.xy, r38, r34;
+	MOV r39.x, 3;
+	MOV_SWZ r40, r39.x, r18.x, r18.x, r18.x;
+	MOV r41, r40;
+	MOV r42, r41;
+	MOV r43.x, 24;
+	MOV_SWZ r44, r43.x, r18.x, r18.x, r18.x;
+	MOV r45, r44;
+	LADD r46, r22, r45;
+	STORE_RAW_PTR m0.xy, r46, r42;
+	SHL r47.x, r3.x, 3;
+	MOV_SWZ r48, r47.x, r18.x, r18.x, r18.x;
+	MOV r8, r48;
+
+
+	MOV r49.x, r8.x;
+	SHR r50.x, r49.x, 30;
+	MOV r51.x, r8.y;
+	SHL r52.x, r51.x, 2;
+	OR r53.x, r52.x, r50.x;
+	SHL r54.x, r49.x, 2;
+	MOV r55.x, 0;
+	MOV_SWZ r56, r54.x, r53.x, r55.x, r55.x;
+	MOV r57, r56;
+	LADD r58, r1, r57;
+	MOV r59.x, 4;
+	MOV_SWZ r60, r59.x, r55.x, r55.x, r55.x;
+	MOV r61, r60;
+	LADD r62, r58, r61;
+	LD_RAW_PTR r63, r62, u0;
+	MOV_SWZ r64, r63.x, r55.x, r55.x, r55.x;
+	MOV r65, r64;
+	MOV r66.x, r65.x;
+	MOV_SWZ r67, r55.x, r66.x, r55.x, r55.x;
+	MOV r68, r67;
+	MOV r69.x, r68.y;
+	LD_RAW_PTR r70, r58, u0;
+	MOV_SWZ r71, r70.x, r55.x, r55.x, r55.x;
+	MOV r72, r71;
+	MOV r73.x, r72.y;
+	OR r74.x, r69.x, r73.x;
+	MOV r75.x, r68.x;
+	MOV r76.x, r72.x;
+	OR r77.x, r75.x, r76.x;
+	MOV_SWZ r78, r77.x, r74.x, r55.x, r55.x;
+	MOV r79, r7;
+	STORE_RAW_PTR m0.xy, r79, r78;
+	MOV r80.x, 8;
+	MOV_SWZ r81, r80.x, r55.x, r55.x, r55.x;
+	MOV r82, r81;
+	LADD r83, r58, r82;
+	LD_RAW_PTR r84, r83, u0;
+	MOV_SWZ r85, r84.x, r55.x, r55.x, r55.x;
+	MOV r86, r85;
+	MOV r87.x, r86.y;
+	LADD r88, r83, r61;
+	LD_RAW_PTR r89, r88, u0;
+	MOV_SWZ r90, r89.x, r55.x, r55.x, r55.x;
+	MOV r91, r90;
+	MOV r92.x, r91.x;
+	MOV_SWZ r93, r55.x, r92.x, r55.x, r55.x;
+	MOV r94, r93;
+	MOV r95.x, r94.y;
+	OR r96.x, r95.x, r87.x;
+	MOV r97.x, r86.x;
+	MOV r98.x, r94.x;
+	OR r99.x, r98.x, r97.x;
+	MOV_SWZ r100, r99.x, r96.x, r55.x, r55.x;
+	LADD r101, r79, r82;
+	STORE_RAW_PTR m0.xy, r101, r100;
+	LD_RAW_PTR r102, r79, m0;
+	MOV r103.x, r102.x;
+	MOV r104.x, r102.y;
+	MOV r105.x, r102.z;
+	MOV r106.x, r102.w;
+	MOV r107, r5;
+	STORE_RAW_PTR m0.x, r107, r103;
+	LADD r108, r107, r61;
+	STORE_RAW_PTR m0.x, r108, r104;
+	LADD r109, r107, r82;
+	STORE_RAW_PTR m0.x, r109, r105;
+	MOV r110.x, 12;
+	MOV_SWZ r111, r110.x, r55.x, r55.x, r55.x;
+	MOV r112, r111;
+	LADD r113, r107, r112;
+	STORE_RAW_PTR m0.x, r113, r106;
+	OR r114.x, r49.x, 4;
+	MOV_SWZ r115, r114.x, r51.x, r55.x, r55.x;
+	MOV r116, r115;
+	MOV r117.x, r116.y;
+	MOV r118.x, r116.x;
+	SHR r119.x, r118.x, 30;
+	SHL r120.x, r117.x, 2;
+	OR r121.x, r120.x, r119.x;
+	SHL r122.x, r118.x, 2;
+	MOV_SWZ r123, r122.x, r121.x, r55.x, r55.x;
+	MOV r124, r123;
+	LADD r125, r1, r124;
+	LADD r126, r125, r82;
+	LD_RAW_PTR r127, r126, u0;
+	MOV_SWZ r128, r127.x, r55.x, r55.x, r55.x;
+	MOV r129, r128;
+	MOV r130.x, r129.y;
+	LADD r131, r126, r61;
+	LD_RAW_PTR r132, r131, u0;
+	MOV_SWZ r133, r132.x, r55.x, r55.x, r55.x;
+	MOV r134, r133;
+	MOV r135.x, r134.x;
+	MOV_SWZ r136, r55.x, r135.x, r55.x, r55.x;
+	MOV r137, r136;
+	MOV r138.x, r137.y;
+	OR r139.x, r138.x, r130.x;
+	MOV r140.x, r129.x;
+	MOV r141.x, r137.x;
+	OR r142.x, r141.x, r140.x;
+	MOV_SWZ r143, r142.x, r139.x, r55.x, r55.x;
+	MOV r144, r6;
+	LADD r145, r144, r82;
+	STORE_RAW_PTR m0.xy, r145, r143;
+	LD_RAW_PTR r146, r125, u0;
+	MOV_SWZ r147, r146.x, r55.x, r55.x, r55.x;
+	MOV r148, r147;
+	MOV r149.x, r148.y;
+	LADD r150, r125, r61;
+	LD_RAW_PTR r151, r150, u0;
+	MOV_SWZ r152, r151.x, r55.x, r55.x, r55.x;
+	MOV r153, r152;
+	MOV r154.x, r153.x;
+	MOV_SWZ r155, r55.x, r154.x, r55.x, r55.x;
+	MOV r156, r155;
+	MOV r157.x, r156.y;
+	OR r158.x, r157.x, r149.x;
+	MOV r159.x, r148.x;
+	MOV r160.x, r156.x;
+	OR r161.x, r160.x, r159.x;
+	MOV_SWZ r162, r161.x, r158.x, r55.x, r55.x;
+	STORE_RAW_PTR m0.xy, r144, r162;
+	LD_RAW_PTR r163, r144, m0;
+	MOV r164.x, r163.x;
+	MOV r165.x, r163.y;
+	MOV r166.x, r163.z;
+	MOV r167.x, r163.w;
+	MOV r168.x, 16;
+	MOV_SWZ r169, r168.x, r55.x, r55.x, r55.x;
+	MOV r170, r169;
+	LADD r171, r107, r170;
+	STORE_RAW_PTR m0.x, r171, r164;
+	MOV r172.x, 20;
+	MOV_SWZ r173, r172.x, r55.x, r55.x, r55.x;
+	MOV r174, r173;
+	LADD r175, r107, r174;
+	STORE_RAW_PTR m0.x, r175, r165;
+	MOV r176.x, 24;
+	MOV_SWZ r177, r176.x, r55.x, r55.x, r55.x;
+	MOV r178, r177;
+	LADD r179, r107, r178;
+	STORE_RAW_PTR m0.x, r179, r166;
+	MOV r180.x, 28;
+	MOV_SWZ r181, r180.x, r55.x, r55.x, r55.x;
+	MOV r182, r181;
+	LADD r183, r107, r182;
+	STORE_RAW_PTR m0.x, r183, r167;
+	MOV_SWZ r11, r3.x, r55.x, r55.x, r55.x;
+	MOV r9, r11;
+	SHR r184.x, r3.x, 30;
+	SHL r185.x, r3.x, 2;
+	MOV_SWZ r186, r185.x, r184.x, r55.x, r55.x;
+	MOV r187, r186;
+	LADD r188, r0, r187;
+	LD_RAW_PTR r10, r188, u0;
+	AND r189.x, r10.x, 3;
+	SHL r190.x, r189.x, 3;
+	MOV_SWZ r191, r190.x, r55.x, r55.x, r55.x;
+	MOV r192, r191;
+	MOV r193, r4;
+	LADD r194, r193, r192;
+	LD_RAW_PTR r12, r194, m0;
+
+	LOOP;
+	GET_VALUE_FROM_FIRST_ACTIVE_LANE r195, r12;
+	MOV r196.x, r195;
+	MOV r197.x, r12;
+	MOV r198.x, 0;
+	MOV r11.w, r198.x;
+	LOAD r13, r11, t[r196.x], 2D;
+	ICMP.ne r200.x, r196.x, r197.x;
+	AND r200.x, r200.x, 0x1;
+	MOV r219.x, r200.x;
+	BREAK_CND.z r200.x;
+	ENDLOOP;
+
+	MOV r219.x, 1;
+	AND r201.x, r10.x, 28;
+	MOV r202.x, 0;
+	MOV_SWZ r203, r201.x, r202.x, r202.x, r202.x;
+	MOV r204, r203;
+	MOV r205, r5;
+	LADD r206, r205, r204;
+	LD_RAW_PTR r207, r206, m0;
+	MOV_SWZ r208, r207.x, r207.x, r207.x, r207.x;
+	FMUL r209, r208, r13;
+	MOV r210.x, r9.x;
+	SHR r211.x, r210.x, 28;
+	MOV r212.x, r9.y;
+	SHL r213.x, r212.x, 4;
+	OR r214.x, r213.x, r211.x;
+	SHL r215.x, r210.x, 4;
+	MOV_SWZ r216, r215.x, r214.x, r202.x, r202.x;
+	MOV r217, r216;
+	LADD r218, r2, r217;
+	STORE_RAW_PTR u0, r218, r209;
+
+	RET;
+
+	END

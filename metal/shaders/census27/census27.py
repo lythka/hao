@@ -287,11 +287,15 @@ STANDIN_REFUSALS = [  # the stand-in's message, and the class it gives
     ('simdgroup_matrix needs a 32-lane SIMD-group', 'refused-matrix-width'),   # built for 8 or 16 lanes
     ('(ray tracing)', 'refused-ray-tracing'),
     ('(imageblock data: tile memory)', 'refused-imageblock'),
+    ('the HD 4000 cannot export stencil', 'refused-stencil-export'),
+    ('a device feature the HD 4000 answers NO', 'refused-device-feature'),
+    ('an Apple GPU feature with no form on the HD 4000', 'refused-device-feature'),
     ('a write to a texture read from memory', 'refused-argument-buffer-texture-write'),
     ('the generic address space', 'refused-generic-pointer'),
     ('a loop that never exits with a branch inside it', 'refused-endless-loop'),
     ('(a call through a function cast to another parameter list)', 'refused-function-cast'),
     ('(a pointer loaded from device memory in a vertex or fragment function)', 'refused-device-pointer'),
+    ('a texel offset known only at run time', 'refused-sample-offset'),   # airpass.c: no translation with mipmaps
     ("this pipeline's function pointers", 'refused-function-pointer'),   # src/fnptr.c: a form it cannot lower
 ]
 

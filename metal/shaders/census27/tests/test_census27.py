@@ -142,7 +142,9 @@ class Parse(unittest.TestCase):
         for why, cls in (('the HD 4000 compilers cannot take f (a call through a function cast to another parameter list)',
                           'refused-function-cast'),
                          ('the HD 4000 compilers cannot take v (a pointer loaded from device memory in a vertex or '
-                          'fragment function)', 'refused-device-pointer')):
+                          'fragment function)', 'refused-device-pointer'),
+                         ('the HD 4000 compilers cannot take f (a stencil value written by the fragment function: the HD '
+                          '4000 cannot export stencil)', 'refused-stencil-export')):
             record = dict(status='FAIL', stage='vertex', notes=[],
                           err='CompilerError/2 the legacy compiler cannot read this function: ' + why)
             self.assertEqual(census27.classify(record)[0], cls)

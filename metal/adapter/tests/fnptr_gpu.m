@@ -28,7 +28,7 @@ static id<MTLComputePipelineState> pipeline(NSString *kernel) {
   NSMutableArray *fs = [NSMutableArray array];
   for (NSString *n in kVisible) [fs addObject:[flib newFunctionWithName:n]];
   lf.functions = fs;
-  lf.privateFunctions = @[[flib newFunctionWithName:@"priv_fn"]];
+  lf.privateFunctions = @[[flib newFunctionWithName:@"priv_fn"], [flib newFunctionWithName:@"stp_fn"]];
   d.computeFunction = f; d.linkedFunctions = lf;
   id<MTLComputePipelineState> p = [dev newComputePipelineStateWithDescriptor:d options:0 reflection:nil error:&e];
   if (!p) { fprintf(stderr, "%s: %s\n", kernel.UTF8String, e.description.UTF8String); exit(2); }
@@ -122,6 +122,10 @@ int main(int argc, char **argv) {
     {
       id<MTLComputePipelineState> p = pipeline(@"k_direct");
       check("private", run(@"k_direct", p, @[], NULL), ^float(int i) { return 5.0f * i + 1.0f; });
+    }
+    {  // a private function whose parameter points to another version of a struct than the kernel's
+      id<MTLComputePipelineState> p = pipeline(@"k_stp");
+      check("struct-versions", run(@"k_stp", p, @[], NULL), ^float(int i) { return 4.0f * i + 2.0f; });
     }
     {
       id<MTLComputePipelineState> p = pipeline(@"k_mixed");

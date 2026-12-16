@@ -44,10 +44,11 @@ def kernels(src):
 
 
 # Reduced modules of the forms that ended the Intel compiler's process in the census (airpass.c, end of file)
-CRASH_PROBES = ('crash_atomics', 'crash_null', 'crash_unaligned', 'crash_offsets', 'crash_shift64', 'crash_refused',
-                'crash_kernels')
+CRASH_PROBES = ('crash_atomics', 'crash_null', 'crash_unaligned', 'crash_offsets', 'crash_shift64', 'crash_private16',
+                'crash_refused', 'crash_kernels', 'crash_bytes', 'crash_offset_mip')
 CRASH_COUNTS = r'(\d+) float exchange\(s\), (\d+) atomic declaration\(s\) to the legacy form, (\d+) constant null compare\(s\), ' \
-               r'(\d+) unaligned float store\(s\), (\d+) run-time sample offset\(s\), (\d+) 64-bit shift'
+               r'(\d+) unaligned float store\(s\), (\d+) run-time sample offset\(s\), (\d+) 64-bit shift.*?, ' \
+               r'(\d+) private 16-bit table'
 
 
 def split(names):
@@ -78,7 +79,7 @@ class AirPass(unittest.TestCase):
                        check=True)
         subprocess.run(['xcrun', 'metal-as', str(HERE / 'air' / 'crash_cast.ll'), '-o', str(cls.tmp / 'crash_cast-27.air')],
                        check=True)
-        for src in ('inserts', 'raytracing', 'imageblock', 'argbuf_texture', 'argbuf_sample', 'generic', 'generic_device',
+        for src in ('inserts', 'raytracing', 'imageblock', 'argbuf_texture', 'argbuf_texture_callee', 'argbuf_sample', 'stencil', 'icb_encode', 'plain_forms', 'generic', 'generic_device',
                     'endless', 'endless_plain', 'max_threads', *CRASH_PROBES):
             subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / f'{src}.metal'), '-o', str(cls.tmp / f'{src}-27.air')],
                            check=True)
@@ -302,11 +303,27 @@ class AirPass(unittest.TestCase):
     def test_device_features_the_hd4000_lacks_are_refused_before_the_downgrade(self):
         for src, why in (('raytracing', '(ray tracing)'), ('imageblock', 'ib_fragment (imageblock data: tile memory)'),
                          ('argbuf_texture', 'ab_write (a write to a texture read from memory (an argument buffer))'),
+                         ('argbuf_texture_callee', 'ab_write_callee (a write to a texture read from memory'),
+                         ('icb_encode', 'indirect command buffers: a device feature the HD 4000 answers NO'),
+                         ('stencil', 'stencil_out (a stencil value written by the fragment function: the HD 4000 cannot export stencil)'),
                          ('generic_device', 'the generic address space (a pointer from device')):
             r = self.run_driver('rewrite', self.tmp / f'{src}-27.air', self.tmp / f'{src}-x.air')
             self.assertEqual(r.returncode, 5, src + r.stdout + r.stderr)
             self.assertIn(why, r.stdout)
-        self.assertEqual(self.run_driver('rewrite', self.tmp / 'argbuf_sample-27.air', self.tmp / 'abs.air').returncode, 3)
+        # sampled, read in a callee, the kernel's own texture written in a callee: not refused (its read is translated)
+        r = self.run_driver('rewrite', self.tmp / 'argbuf_sample-27.air', self.tmp / 'abs.air')
+        self.assertIn(r.returncode, (0, 3), r.stdout + r.stderr)
+
+    def test_coherent_access_and_rate_map_decoding_become_plain_operations(self):
+        src, out = self.tmp / 'plain_forms-27.air', self.tmp / 'plain_forms-x.air'
+        r = self.run_driver('rewrite', src, out)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('6 coherent, unchecked or rate-map call(s) made plain operations', r.stderr)
+        text = self.text(out)
+        for gone in ('device_coherent', 'map_screen_to_physical', 'map_physical_to_screen'):
+            self.assertNotIn(gone, text)
+        self.assertEqual(text.count('load volatile'), 2, text)
+        self.assertEqual(text.count('store volatile'), 2, text)
 
     def test_generic_address_space_from_private_becomes_private(self):
         src, out = self.tmp / 'generic-27.air', self.tmp / 'generic-27x.air'
@@ -339,9 +356,11 @@ class AirPass(unittest.TestCase):
 
     def test_crash_forms_become_forms_3802_compiles(self):
         # (float exchanges, atomic declarations, null compares, unaligned stores, sample offsets, 64-bit shifts and
-        # conversions) translated per probe; crash_kernels has each graphics-only form in a kernel: left alone
-        want = {'crash_atomics': (1, 8, 0, 0, 0, 0), 'crash_null': (0, 0, 2, 0, 0, 0), 'crash_unaligned': (0, 0, 0, 5, 0, 0),
-                'crash_offsets': (0, 0, 0, 0, 3, 0), 'crash_shift64': (0, 0, 0, 0, 0, 10)}
+        # conversions, private 16-bit tables) translated per probe; crash_kernels has each graphics-only form in a
+        # kernel: left alone
+        want = {'crash_atomics': (1, 8, 0, 0, 0, 0, 0), 'crash_null': (0, 0, 2, 0, 0, 0, 0),
+                'crash_unaligned': (0, 0, 0, 5, 0, 0, 0), 'crash_offsets': (0, 0, 0, 0, 4, 0, 0),
+                'crash_shift64': (0, 0, 0, 0, 0, 10, 0), 'crash_private16': (0, 0, 0, 0, 0, 0, 6)}
         for src, counts in want.items():
             out = self.tmp / f'{src}-27x.air'
             r = self.run_driver('rewrite', self.tmp / f'{src}-27.air', out)
@@ -365,6 +384,30 @@ class AirPass(unittest.TestCase):
             self.assertEqual(r.returncode, 5, r.stderr)
             self.assertIn(why, r.stdout)
 
+    def test_fragment_input_byte_store_addresses_are_copied(self):
+        out = self.tmp / 'crash_bytes-27x.air'
+        r = self.run_driver('rewrite', self.tmp / 'crash_bytes-27.air', out)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertIn('3 fragment input byte store address(es) translated', r.stderr)  # fq's q; fv's q and sample_id
+        self.assertEqual(self.decls(out)['air.max.u.i32'], (1, 2, 8))  # i32 (i32, i32)
+
+    def test_run_time_offset_with_a_mipmapped_sampler_is_refused(self):
+        r = self.run_driver('rewrite', self.tmp / 'crash_offset_mip-27.air', self.tmp / 'x.air')
+        self.assertEqual(r.returncode, 5, r.stderr)
+        self.assertIn('heat (a texel offset known only at run time, with a sampler that is not a constexpr one', r.stdout)
+
+    def test_fragment_byte_store_results_match_27s_own_on_this_gpu(self):
+        tool = self.tmp / 'bytes_gpu'
+        subprocess.run(['xcrun', 'clang', '-fobjc-arc', '-framework', 'Foundation', '-framework', 'Metal',
+                        str(HERE / 'bytes_gpu.m'), '-o', str(tool)], check=True)
+        x = self.tmp / 'crash_bytes-27y.air'
+        self.assertEqual(self.run_driver('rewrite', self.tmp / 'crash_bytes-27.air', x).returncode, 0)
+        for air, lib in ((self.tmp / 'crash_bytes-27.air', 'bytes-a'), (x, 'bytes-b')):
+            subprocess.run(['xcrun', 'metallib', str(air), '-o', str(self.tmp / f'{lib}.metallib')], check=True)
+        r = subprocess.run([str(tool), str(self.tmp / 'bytes-a.metallib'), str(self.tmp / 'bytes-b.metallib')],
+                           capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+
     def test_crash_form_results_match_27s_own_on_this_gpu(self):
         # 27's build and the translation of every crash probe with a result, on this Mac's GPU: every output byte equal
         # (kernels, and tri_vertex + solid_fragment as a render pass; render:nil leaves the null-compared pointers unbound)
@@ -373,8 +416,8 @@ class AirPass(unittest.TestCase):
                         str(HERE / 'crash_gpu.m'), '-o', str(tool)], check=True)
         cases = {'crash_atomics': ['xchg_global', 'xchg_local', 'xchg_float', 'mixed'],
                  'crash_unaligned': ['packed_device', 'packed_threadgroup'],
-                 'crash_offsets': ['offsets_3d', 'offsets_2d', 'offsets_normalized'],
-                 'crash_shift64': ['render'], 'crash_null': ['render', 'render:nil']}
+                 'crash_offsets': ['offsets_3d', 'offsets_2d', 'offsets_normalized', 'offsets_helper'],
+                 'crash_shift64': ['render'], 'crash_null': ['render', 'render:nil'], 'crash_private16': ['render']}
         for src, names in cases.items():
             libs = []
             for air in (self.tmp / f'{src}-27.air', self.tmp / f'{src}-27g.air'):
@@ -491,9 +534,10 @@ class HostReplay(unittest.TestCase):
             d, bad = Path(d), []
             for src, cases in (('crash_atomics', ['xchg_global', 'xchg_local', 'xchg_float', 'mixed']),
                                ('crash_unaligned', ['packed_device', 'packed_threadgroup']),
-                               ('crash_offsets', ['offsets_3d', 'offsets_2d', 'offsets_normalized']),
+                               ('crash_offsets', ['offsets_3d', 'offsets_2d', 'offsets_normalized', 'offsets_helper']),
                                ('crash_null', ['render-color']), ('crash_shift64', ['render-color']),
-                               ('crash_kernels', ['null_kernel', 'shift_kernel', 'device_pointer_kernel'])):
+                               ('crash_private16', ['render-color']),
+                               ('crash_kernels', ['null_kernel', 'shift_kernel', 'device_pointer_kernel', 'table_kernel'])):
                 for case in cases:
                     line, log = self.replay(d, src, case)
                     if 'status=COMPILE-OK' not in line:

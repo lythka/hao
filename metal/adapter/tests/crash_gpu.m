@@ -73,9 +73,10 @@ static NSData *run(id<MTLLibrary> lib, const char *c) {
   MTLSize grid = MTLSizeMake(64, 1, 1), tg = MTLSizeMake(64, 1, 1);
   int tex = !strncmp(c, "offsets_", 8);
   if (tex) {
-    int three = !strcmp(c, "offsets_3d");
-    [ce setTexture:three ? texture(MTLTextureType3D, 8, 8, 8) : texture(MTLTextureType2D, 16, 8, 1) atIndex:0];
-    grid = three ? MTLSizeMake(8, 8, 8) : MTLSizeMake(16, 8, 1); tg = three ? MTLSizeMake(8, 8, 1) : MTLSizeMake(16, 8, 1);
+    int three = !strcmp(c, "offsets_3d"), odd = !strcmp(c, "offsets_helper");  // odd: 13x7, offsets / size inexact
+    NSUInteger w = odd ? 13 : 16, h = odd ? 7 : 8;
+    [ce setTexture:three ? texture(MTLTextureType3D, 8, 8, 8) : texture(MTLTextureType2D, w, h, 1) atIndex:0];
+    grid = three ? MTLSizeMake(8, 8, 8) : MTLSizeMake(w, h, 1); tg = three ? MTLSizeMake(8, 8, 1) : MTLSizeMake(w, h, 1);
     [outs addObject:[dev newBufferWithLength:grid.width * grid.height * grid.depth * 16 options:0]];
     int r = 5; [ce setBuffer:outs[0] offset:0 atIndex:0]; [ce setBytes:&r length:4 atIndex:1];
   } else {  // buffer 0: state the kernel changes (noise), buffer 1: an output or inputs (floats)
