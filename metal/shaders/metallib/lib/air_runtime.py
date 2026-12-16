@@ -859,89 +859,217 @@ def lods():
     return out
 
 
-# simdgroup_matrix 8x8 (MSL 6.7): the value 27's AIR passes is the whole matrix (<64 x T>, row-major); here every
-# lane holds all of it, the same in every lane of the SIMD-group. load and store address element (r, c) at
-# (origin.x + c) * stride.x + (origin.y + r) * stride.y (27 writes a transposed access as swapped strides and
-# origin); multiply_accumulate is the 512 multiply-adds of a * b + c in that order per element. thread_elements()
-# (an element of the value by index) has another meaning on Apple GPUs; the stand-in refuses modules that use it.
+# simdgroup_matrix 8x8 (MSL 6.7) in Apple's lane layout. 27's AIR types a matrix <64 x T>, but each lane's value
+# holds only the lane's own two elements, at vector elements 0 and 1: thread_elements() is an extractelement or
+# insertelement at index 0 or 1, and arithmetic on the vector (fmul, shufflevector, ...) acts on those two elements.
+# Lane l of a 32-lane SIMD-group holds row MATRIX_ROW(l) = (l & 16 ? 4 : 0) + ((l >> 1) & 3), columns
+# MATRIX_COL(l) = (l & 8 ? 4 : 0) + (l & 1) * 2 and that + 1 (measured on an Apple GPU: load, store, a transposed
+# load, init_diag; MLX's mma.h computes the same). The other 62 vector elements are undef. Every block here follows
+# that layout, so load, store, multiply_accumulate and thread_elements() agree. They need the SIMD-group to be 32
+# lanes: the stand-in fails the compile of a kernel the Intel compiler built narrower (airpass.c air_matrix_width).
+#   load/store: element (r, c) at (origin.x + c) * stride.x + (origin.y + r) * stride.y (27 writes a transposed access
+#     as swapped strides and origin); the extent is not used.
+#   multiply_accumulate.D.A.B.C: lane l reads row MATRIX_ROW(l) of A (8 shuffles) and its two columns of B (16
+#     shuffles) and computes c + sum_k a[k] * b[k] with a fused multiply-add per k, k = 0..7, as Apple's GPU does:
+#     in float (half operands widen exactly), rounded once to D; when A, B, C and D are all half, every step rounds
+#     to half (an exact half fma: the float sum is made round-to-odd, from its two-sum error, before it narrows).
+MATRIX_TYPES = (('float', 'f32'), ('half', 'f16'))
+
+
+def matrix_lane(b):
+    """%row and %col (i32) of this lane's two elements."""
+    b.emit('%lane = call i32 @llvm.igil.get.simd.id()')
+    b.emit('%r16 = lshr i32 %lane, 2')
+    b.emit('%rhi = and i32 %r16, 4')
+    b.emit('%r1 = lshr i32 %lane, 1')
+    b.emit('%rlo = and i32 %r1, 3')
+    b.emit('%row = or i32 %rhi, %rlo')
+    b.emit('%chi = and i32 %r1, 4')
+    b.emit('%c1 = and i32 %lane, 1')
+    b.emit('%clo = shl i32 %c1, 1')
+    b.emit('%col = or i32 %chi, %clo')
+
+
+def matrix_widen(b, sc, v):
+    if sc == 'float':
+        return v
+    w = b.tmp('w')
+    b.emit(f'{w} = fpext half {v} to float')
+    return w
+
+
 def simdgroup_matrices():
     out = {}
-    for sc, sfx in (('float', 'f32'), ('half', 'f16')):
+    for sc, sfx in MATRIX_TYPES:
         vt = f'<64 x {sc}>'
         zero = '0.000000e+00' if sc == 'float' else '0xH0000'
-        name = f'air_simdgroup_matrix_8x8_init_diag_v64{sfx}_{sfx}'
-        b = Body()
-        cur = 'zeroinitializer'
-        for i in range(8):
-            v = b.tmp('d')
-            b.emit(f'{v} = insertelement {vt} {cur}, {sc} %x, i32 {i * 9}')
-            cur = v
-        b.emit(f'ret {vt} {cur}')
-        out[name] = function(vt, name, f'{sc} %x', b, [], 'alwaysinline nounwind')
         name = f'air_simdgroup_matrix_8x8_init_filled_v64{sfx}_{sfx}'
         b = Body()
-        b.emit(f'%one = insertelement <1 x {sc}> undef, {sc} %x, i32 0')
-        b.emit(f'%all = shufflevector <1 x {sc}> %one, <1 x {sc}> undef, <64 x i32> zeroinitializer')
-        b.emit(f'ret {vt} %all')
+        b.emit(f'%e0 = insertelement {vt} undef, {sc} %x, i32 0')
+        b.emit(f'%e1 = insertelement {vt} %e0, {sc} %x, i32 1')
+        b.emit(f'ret {vt} %e1')
         out[name] = function(vt, name, f'{sc} %x', b, [], 'alwaysinline nounwind')
+        name = f'air_simdgroup_matrix_8x8_init_diag_v64{sfx}_{sfx}'
+        b = Body()
+        matrix_lane(b)
+        b.emit('%col1 = or i32 %col, 1')
+        b.emit('%d0 = icmp eq i32 %row, %col')
+        b.emit('%d1 = icmp eq i32 %row, %col1')
+        b.emit(f'%v0 = select i1 %d0, {sc} %x, {sc} {zero}')
+        b.emit(f'%v1 = select i1 %d1, {sc} %x, {sc} {zero}')
+        b.emit(f'%e0 = insertelement {vt} undef, {sc} %v0, i32 0')
+        b.emit(f'%e1 = insertelement {vt} %e0, {sc} %v1, i32 1')
+        b.emit(f'ret {vt} %e1')
+        out[name] = function(vt, name, f'{sc} %x', b, [LANE], 'alwaysinline nounwind')
         for asp in (1, 3):
             pt = f'{sc} addrspace({asp})*'
             for op in ('load', 'store'):
                 name = f'air_simdgroup_matrix_8x8_{op}_v64{sfx}_p{asp}{sfx}'
                 b = Body()
+                matrix_lane(b)
                 b.emit('%sx = extractelement <2 x i64> %stride, i32 0')
                 b.emit('%sy = extractelement <2 x i64> %stride, i32 1')
                 b.emit('%ox = extractelement <2 x i64> %origin, i32 0')
                 b.emit('%oy = extractelement <2 x i64> %origin, i32 1')
+                b.emit('%row64 = zext i32 %row to i64')
+                b.emit('%col64 = zext i32 %col to i64')
+                b.emit('%ry = add i64 %oy, %row64')
+                b.emit('%rowoff = mul i64 %ry, %sy')
                 cur = 'undef'
-                for r in range(8):
-                    b.emit(f'%ry{r} = add i64 %oy, {r}')
-                    b.emit(f'%rowoff{r} = mul i64 %ry{r}, %sy')
-                    for c in range(8):
-                        e = r * 8 + c
-                        b.emit(f'%cx{e} = add i64 %ox, {c}')
-                        b.emit(f'%coff{e} = mul i64 %cx{e}, %sx')
-                        b.emit(f'%off{e} = add i64 %rowoff{r}, %coff{e}')
-                        b.emit(f'%p{e} = getelementptr {sc}, {pt} %base, i64 %off{e}')
-                        if op == 'load':
-                            b.emit(f'%v{e} = load {sc}, {pt} %p{e}')
-                            b.emit(f'%m{e} = insertelement {vt} {cur}, {sc} %v{e}, i32 {e}')
-                            cur = f'%m{e}'
-                        else:
-                            b.emit(f'%v{e} = extractelement {vt} %matrix, i32 {e}')
-                            b.emit(f'store {sc} %v{e}, {pt} %p{e}')
+                for j in (0, 1):
+                    b.emit(f'%cx{j} = add i64 %ox, %col64' if j == 0 else f'%cx{j} = add i64 %cx0, 1')
+                    b.emit(f'%coff{j} = mul i64 %cx{j}, %sx')
+                    b.emit(f'%off{j} = add i64 %rowoff, %coff{j}')
+                    b.emit(f'%p{j} = getelementptr {sc}, {pt} %base, i64 %off{j}')
+                    if op == 'load':
+                        b.emit(f'%v{j} = load {sc}, {pt} %p{j}')
+                        b.emit(f'%m{j} = insertelement {vt} {cur}, {sc} %v{j}, i32 {j}')
+                        cur = f'%m{j}'
+                    else:
+                        b.emit(f'%v{j} = extractelement {vt} %matrix, i32 {j}')
+                        b.emit(f'store {sc} %v{j}, {pt} %p{j}')
                 if op == 'load':
                     b.emit(f'ret {vt} {cur}')
                     out[name] = function(vt, name, f'{pt} %base, <2 x i64> %extent, <2 x i64> %stride, <2 x i64> %origin', b,
-                                         [], 'alwaysinline nounwind')
+                                         [LANE], 'alwaysinline nounwind')
                 else:
                     b.emit('ret void')
                     out[name] = function('void', name, f'{vt} %matrix, {pt} %base, <2 x i64> %extent, <2 x i64> %stride, '
-                                         '<2 x i64> %origin', b, [], 'alwaysinline nounwind')
-        name = f'air_simdgroup_matrix_8x8_multiply_accumulate_v64{sfx}_v64{sfx}_v64{sfx}_v64{sfx}'
-        b = Body()
-        cur = 'undef'
-        for r in range(8):
-            for k in range(8):
-                b.emit(f'%a{r}_{k} = extractelement {vt} %a, i32 {r * 8 + k}')
-        for k in range(8):
-            for c in range(8):
-                b.emit(f'%b{k}_{c} = extractelement {vt} %b, i32 {k * 8 + c}')
-        for r in range(8):
-            for c in range(8):
-                acc = f'%c{r}_{c}'
-                b.emit(f'{acc} = extractelement {vt} %c, i32 {r * 8 + c}')
-                for k in range(8):
-                    m, s = f'%p{r}_{c}_{k}', f'%s{r}_{c}_{k}'
-                    b.emit(f'{m} = fmul {sc} %a{r}_{k}, %b{k}_{c}')
-                    b.emit(f'{s} = fadd {sc} {acc}, {m}')
-                    acc = s
-                v = f'%o{r}_{c}'
-                b.emit(f'{v} = insertelement {vt} {cur}, {sc} {acc}, i32 {r * 8 + c}')
-                cur = v
-        b.emit(f'ret {vt} {cur}')
-        out[name] = function(vt, name, f'{vt} %a, {vt} %b, {vt} %c', b, [], 'alwaysinline nounwind')
+                                         '<2 x i64> %origin', b, [LANE], 'alwaysinline nounwind')
+    for d in MATRIX_TYPES:
+        for a in MATRIX_TYPES:
+            for bt in MATRIX_TYPES:
+                for c in MATRIX_TYPES:
+                    name, text = matrix_mma(d, a, bt, c)
+                    out[name] = text
     return out
+
+
+def matrix_mma(d, a, bt, c):
+    """multiply_accumulate.D.A.B.C (each (scalar, suffix)): D = A * B + C in the lane layout."""
+    name = f'air_simdgroup_matrix_8x8_multiply_accumulate_v64{d[1]}_v64{a[1]}_v64{bt[1]}_v64{c[1]}'
+    half_steps = all(t[0] == 'half' for t in (d, a, bt, c))
+    b = Body()
+    matrix_lane(b)
+    b.emit('%rowhi = and i32 %row, 4')
+    b.emit('%rowhi4 = shl i32 %rowhi, 2')
+    b.emit('%rowlo = and i32 %row, 3')
+    b.emit('%rowlo2 = shl i32 %rowlo, 1')
+    b.emit('%arow = or i32 %rowhi4, %rowlo2')            # owner(row, k) without k's bits
+    b.emit('%colhi = and i32 %col, 4')
+    b.emit('%colhi2 = shl i32 %colhi, 1')
+    b.emit('%colb = lshr i32 %col, 1')
+    b.emit('%colb1 = and i32 %colb, 1')
+    b.emit('%bcol = or i32 %colhi2, %colb1')             # owner(k, col) without k's bits
+    def bits(t, v):
+        if t[0] == 'float':
+            x = b.tmp('i')
+            b.emit(f'{x} = bitcast float {v} to i32')
+            return x
+        x, y = b.tmp('i'), b.tmp('i')
+        b.emit(f'{x} = bitcast half {v} to i16')
+        b.emit(f'{y} = zext i16 {x} to i32')
+        return y
+    def unbits(t, v):
+        if t[0] == 'float':
+            x = b.tmp('f')
+            b.emit(f'{x} = bitcast i32 {v} to float')
+            return x
+        x, y = b.tmp('f'), b.tmp('f')
+        b.emit(f'{x} = trunc i32 {v} to i16')
+        b.emit(f'{y} = bitcast i16 {x} to half')
+        return matrix_widen(b, 'half', y)
+    own = {}
+    for m, t in (('a', a), ('b', bt)):
+        for j in (0, 1):
+            e = b.tmp(f'{m}e')
+            b.emit(f'{e} = extractelement <64 x {t[0]}> %{m}, i32 {j}')
+            own[m, j] = bits(t, e)
+    acc = []
+    for j in (0, 1):
+        e = b.tmp('ce')
+        b.emit(f'{e} = extractelement <64 x {c[0]}> %c, i32 {j}')
+        acc.append(matrix_widen(b, c[0], e))
+    for k in range(8):
+        ka = ((k & 4) << 1) | ((k >> 1) & 1)             # k's bits of owner(row, k)
+        kb = ((k & 4) << 2) | ((k & 3) << 1)             # k's bits of owner(k, col)
+        sa, sb = b.tmp('sa'), b.tmp('sb')
+        b.emit(f'{sa} = or i32 %arow, {ka}')
+        b.emit(f'{sb} = or i32 %bcol, {kb}')
+        x = b.tmp('x')
+        b.emit(f'{x} = call i32 @llvm.igil.simd.shuffle(i32 {own["a", k & 1]}, i32 {sa})')
+        av = unbits(a, x)
+        for j in (0, 1):
+            y = b.tmp('y')
+            b.emit(f'{y} = call i32 @llvm.igil.simd.shuffle(i32 {own["b", j]}, i32 {sb})')
+            bv = unbits(bt, y)
+            if not half_steps:
+                s = b.tmp('acc')
+                b.emit(f'{s} = call float @llvm.fma.f32(float {av}, float {bv}, float {acc[j]})')
+                acc[j] = s
+                continue
+            # an exact half fma: the product of two halves is exact in float; the sum is made round-to-odd (two-sum
+            # error) so that narrowing it to half rounds once, as a half fma would
+            p, s, bb, t1, t2, t3, err = (b.tmp(n) for n in ('p', 's', 'bb', 't', 't', 't', 'err'))
+            b.emit(f'{p} = fmul float {av}, {bv}')
+            b.emit(f'{s} = fadd float {p}, {acc[j]}')
+            b.emit(f'{bb} = fsub float {s}, {p}')
+            b.emit(f'{t1} = fsub float {s}, {bb}')
+            b.emit(f'{t2} = fsub float {p}, {t1}')
+            b.emit(f'{t3} = fsub float {acc[j]}, {bb}')
+            b.emit(f'{err} = fadd float {t2}, {t3}')
+            sbits, ebits, inexact, low, even, sx, away, adj, fix, nb, odd, hv, wv = (
+                b.tmp(n) for n in ('sbits', 'ebits', 'inexact', 'low', 'even', 'sx', 'away', 'adj', 'fix', 'nb', 'odd',
+                                   'h', 'acc'))
+            b.emit(f'{sbits} = bitcast float {s} to i32')
+            b.emit(f'{ebits} = bitcast float {err} to i32')
+            b.emit(f'{inexact} = fcmp one float {err}, 0.000000e+00')
+            b.emit(f'{low} = and i32 {sbits}, 1')
+            b.emit(f'{even} = icmp eq i32 {low}, 0')
+            b.emit(f'{sx} = xor i32 {sbits}, {ebits}')
+            b.emit(f'{away} = icmp slt i32 {sx}, 0')       # the error points toward zero: s was rounded away
+            b.emit(f'{adj} = select i1 {away}, i32 -1, i32 1')
+            b.emit(f'{fix} = and i1 {inexact}, {even}')
+            b.emit(f'{nb} = add i32 {sbits}, {adj}')
+            b.emit(f'{odd} = select i1 {fix}, i32 {nb}, i32 {sbits}')
+            o = b.tmp('o')
+            b.emit(f'{o} = bitcast i32 {odd} to float')
+            b.emit(f'{hv} = fptrunc float {o} to half')
+            b.emit(f'{wv} = fpext half {hv} to float')
+            acc[j] = wv
+    cur = 'undef'
+    for j in (0, 1):
+        v = acc[j]
+        if d[0] == 'half':
+            h = b.tmp('h')
+            b.emit(f'{h} = fptrunc float {v} to half')
+            v = h
+        m = b.tmp('m')
+        b.emit(f'{m} = insertelement <64 x {d[0]}> {cur}, {d[0]} {v}, i32 {j}')
+        cur = m
+    b.emit(f'ret <64 x {d[0]}> {cur}')
+    decls = [LANE, SHUF] + ([] if half_steps else ['declare float @llvm.fma.f32(float, float, float) nounwind readnone'])
+    return name, function(f'<64 x {d[0]}>', name, f'<64 x {a[0]}> %a, <64 x {bt[0]}> %b, <64 x {c[0]}> %c', b, decls)
 
 
 def sources(existing=()):
