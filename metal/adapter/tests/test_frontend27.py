@@ -1,7 +1,14 @@
-"""metal-adapter: src/frontend27.c, source requests through 27's own frontend (HAO_STANDIN_FRONTEND27), against fake
-compilers built here (no Apple binary). The stand-in is built natively from tests/standin_harness.c.
+"""metal-adapter: src/frontend27.c, source requests through 27's own frontend (HAO_STANDIN_FRONTEND27).
+Frontend27: against fake compilers built here (no Apple binary); the stand-in is built natively from
+tests/standin_harness.c.
+Replay (METAL_ADAPTER_HOSTRT, METAL_ADAPTER_BUNDLE and METAL_ADAPTER_NATIVE: make.py host-runtime, make.py bundle and
+native.py build of one build): tests/frontend27_probe.m's cases through the bundle's Metal27 and stand-in on the fake
+HD 4000, with the switch on (an empty reply cache, then the same cache), and off; __METAL_VERSION__ read from the
+type-13 reply's AIR; the bfloat library's kernels, as 27's frontend made them and as airpass.c translates them, run on
+this Mac's GPU and compared with tests/bfloat_model.py.
 python3.14 -I -B -m unittest discover -s metal/adapter/tests -p test_frontend27.py"""
 import os
+import re
 from pathlib import Path
 import runpy
 import shutil
@@ -83,7 +90,7 @@ class Frontend27(T['Harness']):
     def test_newer_language_versions_go_to_27s_frontend_unchanged(self):
         for std in ('-std=metal4.1', '-std=metal3.1', '-std=macos-metal3.2', '-std=ios-metal4.0', '-std=metal3.10'):
             with self.subTest(std):
-                req = req13(f'-fmetal-math-mode=safe -fmetal-math-fp32-functions=precise {std} -DX=1 -w')
+                req = req13(f'-fmetal-math-mode=fast -fmetal-math-fp32-functions=fast {std} -DX=1 -w')
                 rc, rep, err, sent = self.send(13, req)
                 self.assertEqual((rc, rep), (0, b'library'), err)
                 self.assertEqual(sent, ['001-fe27-13-ffffffff.req', 'fe27-name'], err)   # 31001 never sees it
@@ -98,6 +105,24 @@ class Frontend27(T['Harness']):
                 self.assertEqual((rc, sent), (0, ['001-13.req']), err)
                 self.assertIn('-ffast-math', self.sent('001-13.req').decode('latin-1'))   # translate13 as before
                 self.assertIn('type 13 route legacy', err)
+
+    def test_precise_fp32_functions_keep_fast_math_off(self):
+        cases = {'-fmetal-math-mode=fast -fmetal-math-fp32-functions=precise -std=metal4.1':
+                 '-fmetal-math-mode=safe -fmetal-math-fp32-functions=precise -std=metal4.1',
+                 '-std=metal4.1 -fmetal-math-fp32-functions=precise -fmetal-math-mode=relaxed -w':
+                 '-std=metal4.1 -fmetal-math-fp32-functions=precise -fmetal-math-mode=safe -w',
+                 '-std=metal4.1 -fmetal-math-fp32-functions=precise':
+                 '-std=metal4.1 -fmetal-math-fp32-functions=precise -fmetal-math-mode=safe',
+                 '-fmetal-math-mode=safe -fmetal-math-fp32-functions=precise -std=metal4.1': None,
+                 '-fmetal-math-mode=fast -fmetal-math-fp32-functions=fast -std=metal4.1': None}
+        for opts, want in cases.items():
+            with self.subTest(opts):
+                req = req13(opts)
+                rc, rep, err, sent = self.send(13, req)
+                self.assertEqual(rc, 0, err)
+                self.assertEqual(self.sent('001-fe27-13-ffffffff.req'), req13(want) if want else req)
+                if want:
+                    self.assertIn('-fmetal-math-mode=safe', err)
 
     def test_round_to_zero_conversions_go_to_27s_frontend(self):
         rc, rep, err, sent = self.send(13, req13('-std=metal3.0 -fmetal-rtz-fp-conversion'))
@@ -157,6 +182,140 @@ class Frontend27(T['Harness']):
             parts[v] = out.read_text()
         self.assertIn('frontend27=0', parts['0'])
         self.assertIn('frontend27=1', parts['1'])
+
+
+PROBE_CASES = ('version41', 'version30', 'basic41', 'bfloat', 'unused', 'unreachable', 'linked')
+
+
+@unittest.skipUnless(T['have_clang']() and all(os.environ.get(k) for k in
+                     ('METAL_ADAPTER_HOSTRT', 'METAL_ADAPTER_BUNDLE', 'METAL_ADAPTER_NATIVE')),
+                     'set METAL_ADAPTER_HOSTRT, METAL_ADAPTER_BUNDLE and METAL_ADAPTER_NATIVE')
+class Replay(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = Path(tempfile.mkdtemp())
+        cls.hr, cls.b = Path(os.environ['METAL_ADAPTER_HOSTRT']), Path(os.environ['METAL_ADAPTER_BUNDLE'])
+        cls.native = Path(os.environ['METAL_ADAPTER_NATIVE'])
+        cls.probe = cls.tmp / 'frontend27_probe'
+        subprocess.run(['xcrun', 'clang', '-arch', 'x86_64', '-mmacosx-version-min=27.0', '-O1', '-fobjc-arc', '-framework',
+                        'Foundation', '-framework', 'Metal', str(HERE / 'frontend27_probe.m'), '-o', str(cls.probe)], check=True)
+        subprocess.run(['codesign', '-f', '-s', '-', str(cls.probe)], check=True, capture_output=True)
+        cls.runs = {}
+
+    @classmethod
+    def tearDownClass(cls):
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def run_case(self, case, name, **extra):
+        """CASE through the bundle on the fake HD 4000 (host-replay.sh's environment and sandbox): RESULT, log, dumps"""
+        out = self.tmp / name
+        shutil.rmtree(out, ignore_errors=True)
+        for sub in ('dump', 'tmp', 'cache'):
+            (out / sub).mkdir(parents=True)
+        h, b = self.hr, self.b
+        writable = [str(out)] + [extra[k] for k in ('HAO_REPLY_CACHE_DIR',) if k in extra]
+        profile = ('(version 1)\n(allow default)\n(deny file-write*)\n(allow file-write* ' +
+                   ' '.join(f'(subpath "{w}")' for w in writable) +
+                   ' (literal "/dev/null") (regex #"^/dev/fd/") (literal "/dev/dtracehelper"))')
+        env = dict(HOME=os.environ.get('HOME', '/'), PATH='/usr/bin:/bin', TMPDIR=f'{out}/tmp/',
+                   DYLD_INSERT_LIBRARIES=f'{h}/bin/ip.dylib', DYLD_FRAMEWORK_PATH=f'{b}/fw', DYLD_LIBRARY_PATH=f'{h}/dl',
+                   RP_ROOT=f'{h}/root', RP_DEVICE_CLASS='MTLIGAccelDevice', RP_STEP0='9', RP_SLEEP='0',
+                   RP_OUT=f'{out}/dump', RP_CACHE_DIR=f'{out}/cache/', RP_PCI_ID='0x01668086',
+                   RP_REGISTRY_ID='0x100000a1f', RP_MAX_RESOURCE='1610612736', RP_SHARED_MEMORY='1610612736',
+                   HAO_ACCEL_PORT='0x4d54', HAO_DEVICE_CLASS='MTLIGAccelDevice',
+                   HAO_DRIVER_BUNDLE=f'{h}/bundles/AppleIntelHD4000GraphicsMTLDriver.bundle',
+                   HAO_MTLCOMPILER_3802=f'{h}/fw/MTLCompiler.framework/Versions/3802/MTLCompiler',
+                   HAO_MTLCOMPILER_31001=f'{h}/fw/MTLCompiler.framework/Versions/31001/MTLCompiler',
+                   HAO_LLVM_HELPER_31001=f'{h}/fw/GPUCompiler.framework/Versions/31001/Libraries/libLLVM_helper.dylib',
+                   HAO_MTLCOMPILER_NATIVE=str(self.native / 'root/System/Library/PrivateFrameworks/MTLCompiler.framework/'
+                                              'Versions/32023/Libraries/MTLCompilerOS.dylib'),
+                   HAO_METAL27_INTERNAL='1', MTL_MONOLITHIC_COMPILER='1', HAO_FE_MODULE_CACHE=f'{out}/tmp/metalfe',
+                   HAO_DOWNGRADE_TEMPLATE=f'{b}/lib/downgrade-template.req7', HAO_STANDIN_DUMP=f'{out}/dump',
+                   HAO_REPLY_CACHE='0', **extra)
+        if (h / 'dl/libhaoMetalCompilerCompat.dylib').exists():
+            env['HAO_METAL_COMPAT'] = f'{h}/dl/libhaoMetalCompilerCompat.dylib'
+        r = subprocess.run(['/usr/bin/sandbox-exec', '-p', profile, '/usr/bin/env', '-i',
+                            *(f'{k}={v}' for k, v in env.items()), str(self.probe), case], cwd=b, env={},
+                           capture_output=True, text=True, timeout=1200)
+        res = re.search(r'^RESULT case=\S+ status=(\S+)', r.stdout, re.M)
+        return (res[1] if res else f'exit {r.returncode}'), r.stdout + r.stderr, out / 'dump'
+
+    def reply_air(self, dump, name):
+        """the type-13 reply's (dump 001) function NAME as LLVM text (27's Metal toolchain air-opt)"""
+        mtlb = runpy.run_path(str(HERE.parent.parent / 'shaders/metallib/lib/mtlb.py'))
+        r = (dump / '001.reply').read_bytes()
+        at = r.find(b'MTLB')
+        lib = r[at:at + struct.unpack_from('<Q', r, at + 16)[0]]
+        L = mtlb['parse'](lib)
+        f = next(f for f in L['fns'] if f['name'] == name)
+        bc = self.tmp / f'{name}-{dump.parent.name}.air'
+        bc.write_bytes(mtlb['bitcode'](lib, L, f))
+        return bc, subprocess.run(['xcrun', 'air-opt', '-S', str(bc), '-o', '-'], capture_output=True, text=True,
+                                  check=True).stdout
+
+    def test_cases_with_the_switch_on_cold_and_from_persisted_replies(self):
+        for case in PROBE_CASES:
+            with self.subTest(case):
+                cache = self.tmp / f'replies-{case}'
+                cache.mkdir()
+                st, log, dump = self.run_case(case, f'on-{case}', HAO_STANDIN_FRONTEND27='1', HAO_REPLY_CACHE='cache',
+                                              HAO_REPLY_CACHE_DIR=str(cache))
+                self.assertEqual(st, 'PASS', log[-3000:])
+                self.assertNotIn('from the cache', log)
+                probe = [l for l in log.splitlines() if l.startswith('[probe]')]
+                st2, log2, _ = self.run_case(case, f'on-{case}', HAO_STANDIN_FRONTEND27='1', HAO_REPLY_CACHE='cache',
+                                             HAO_REPLY_CACHE_DIR=str(cache))
+                self.assertEqual(st2, 'PASS', log2[-3000:])
+                self.assertEqual([l for l in log2.splitlines() if l.startswith('[probe]')], probe)
+                self.assertNotIn('route frontend27', log2)            # every source request answered from the cache
+                self.assertGreater(log2.count('from the cache'), 0)
+
+    def test_metal_version_410_through_27s_frontend_300_without(self):
+        want = {'1': ('410', '1'), '0': ('300', '2')}
+        for sw, (version, branch) in want.items():
+            with self.subTest(switch=sw):
+                st, log, dump = self.run_case('version41', f'version-{sw}', HAO_STANDIN_FRONTEND27=sw)
+                self.assertEqual(st, 'PASS', log[-3000:])
+                _, ll = self.reply_air(dump, 'version_probe')
+                self.assertRegex(ll, rf'store i32 {version}, i32 addrspace\(1\)\* %p,')
+                self.assertRegex(ll, rf'store i32 {branch}, i32 addrspace\(1\)\* %arrayidx')
+        st, log, _ = self.run_case('version30', 'version30-on', HAO_STANDIN_FRONTEND27='1')
+        self.assertEqual(st, 'PASS', log[-3000:])
+        self.assertIn('route legacy', log)
+
+    def test_switch_off_keeps_31001s_answers(self):
+        for case in ('bfloat', 'unused', 'unreachable', 'linked'):     # 3.1 and later constructs: 31001 cannot
+            with self.subTest(case):
+                st, log, _ = self.run_case(case, f'off-{case}', HAO_STANDIN_FRONTEND27='0')
+                self.assertEqual(st, 'NO-LIBRARY', log[-3000:])
+                self.assertIn('was compiled as metal3.0', log)
+
+    def test_bfloat_matches_a_cpu_model_on_this_gpu(self):
+        st, log, dump = self.run_case('bfloat', 'bfloat-gpu', HAO_STANDIN_FRONTEND27='1')
+        self.assertEqual(st, 'PASS', log[-3000:])
+        drv, gpu = self.tmp / 'airpass_driver', self.tmp / 'frontend27_bfloat'
+        subprocess.run(['xcrun', 'clang', '-O1', '-Wno-unused-function', str(HERE / 'airpass_driver.c'), '-o', str(drv)],
+                       check=True)
+        subprocess.run(['xcrun', 'clang', '-fobjc-arc', '-O1', '-framework', 'Foundation', '-framework', 'Metal',
+                        str(HERE / 'frontend27_bfloat.m'), '-o', str(gpu)], check=True)
+        model = runpy.run_path(str(HERE / 'bfloat_model.py'))
+        native, translated = [], []
+        for k in ('bf_round', 'bf_widen', 'bf_arith', 'bf_vec'):
+            air, _ = self.reply_air(dump, k)
+            x = air.with_name(air.stem + '-x.air')
+            r = subprocess.run([str(drv), 'rewrite', str(air), str(x)], capture_output=True, text=True)
+            self.assertEqual(r.returncode, 0, r.stdout + r.stderr)   # translated (bfloat to i16 and float arithmetic)
+            native.append(air); translated.append(x)
+        for tag, airs in (('native', native), ('translated', translated)):
+            with self.subTest(tag):
+                lib = self.tmp / f'bf-{tag}.metallib'
+                subprocess.run(['xcrun', 'metallib', *map(str, airs), '-o', str(lib)], check=True)
+                r = subprocess.run([str(gpu), str(lib), str(self.tmp / f'bf-{tag}')], capture_output=True, text=True)
+                if r.returncode == 3:
+                    self.skipTest('no Metal device')
+                self.assertEqual(r.returncode, 0, r.stderr)
+                res = model['compare'](self.tmp / f'bf-{tag}')
+                self.assertEqual({k: v[0] for k, v in res.items()}, dict.fromkeys(res, 0), res)
 
 
 if __name__ == '__main__':
