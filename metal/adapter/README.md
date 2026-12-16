@@ -24,13 +24,14 @@ installs them.
 |---|---|---|
 | Metal27 | (input) | 27's own x86_64 Metal, cut from a pinned build's Rosetta dyld cache (26B131 or 26C62) with [src/host-tools/cache-dylib](../../host-tools/cache-dylib/README.md), under Apple's install name, plus `LC_REEXPORT_DYLIB` of the shim ([src/add_reexport.py](src/add_reexport.py)) |
 | `libHaoMetalShim.dylib` | [src/shim.c](src/shim.c), [src/selectors.m](src/selectors.m), [src/ivars.inc](src/ivars.inc), `layouts.inc` (generated at build) | the 72 ivar offsets and 31 superclasses the pinned OCLP drivers and compilers bind from Metal (Driver ABI, below); a `copyAndNullifyRefsInDescriptor` stub; the `isInternalBuild` flip; the private descriptor structs a driver reads, in the layout of the Metal it was built for (MetalOld 306 for the HD 4000 driver, Metal 263.8 for OCLP's 12.5 drivers), picked by the calling driver's image; the selectors 27's Metal sends to the driver's objects that the driver does not answer (Selectors, below) |
-| compiler stand-in | [src/standin.c](src/standin.c), [src/airpass.c](src/airpass.c) | `MTLCompiler.framework/Versions/{32023,32024}/MTLCompiler`, the in-process compiler 27's Metal `dlopen`s; routes every request to OCLP's 31001 and 3802, translating 27's AIR forms the legacy compilers cannot take |
+| compiler stand-in | [src/standin.c](src/standin.c), [src/airpass.c](src/airpass.c), [src/native.c](src/native.c) | `MTLCompiler.framework/Versions/{32023,32024}/MTLCompiler`, the in-process compiler 27's Metal `dlopen`s; routes a 3802 plugin's requests to OCLP's 31001 and 3802, translating 27's AIR forms the legacy compilers cannot take, and any other plugin's to 27's own MTLCompiler (Native route, below) |
+| native route files | [native.py](native.py) | 27's own MTLCompiler of each version cut to `Versions/3202x/Libraries/MTLCompilerOS.dylib`; the IOKit re-export that replaces OCLP's `impostor.dylib` in each 12.5 MTL driver |
 | test program | [src/test.m](src/test.m), [src/kernels.metal](src/kernels.metal), [src/render.metal](src/render.metal) | one compute kernel checked against a CPU reference, or one offscreen draw read back pixel by pixel |
 | `q2log.dylib` | [src/q2log.c](src/q2log.c) | passive: echoes LLVM/MTLCompiler `os_log` faults to stderr, private strings included |
 | runner | [run.sh](run.sh) | the target run: manifest check, one sandboxed process per case, summary |
 | builder | [make.py](make.py), [inputs.json](inputs.json), [abi.py](abi.py) | the bundle; the host replay runtime; the descriptor layout table |
 | user's Mac | [on-mac](on-mac) | Metal27 of the installed build, made from the user's own 26B131 cache (Python and codesign) |
-| host replay | [host-replay.sh](host-replay.sh), [host-control.sh](host-control.sh) | the bundle against the fake HD 4000; the same under MetalOld, with its requests captured |
+| host replay | [host-replay.sh](host-replay.sh), [host-control.sh](host-control.sh) | the bundle against the fake HD 4000 (or another replay driver); the same under MetalOld, with its requests captured |
 | installed trial | `make.py installed` | Metal27 (the bundle's file), and the installed builds of the shim and the stand-in, as System files |
 
 ## How it works
@@ -261,6 +262,23 @@ installs them.
      real 31001). This did not change WindowServer's first-boot abort, which was the specialized name (above).
    - One request at a time (a recursive lock): 27's Metal compiles from several threads, and OCLP's services were
      written for `MTLCompilerService`, which serializes.
+   - **Native route ([src/native.c](src/native.c)).** OCLP runs Broadwell, Skylake and its 12.5 AMD drivers on the
+     OS's own MTLCompiler. Per compiler service, at `MTLCodeGenServiceSetPluginPath`, the stand-in reads the plugin
+     file's load commands (nothing is loaded): a plugin that links `GPUCompiler.framework/Versions/3802` (OCLP's HD
+     4000 and Haswell `libMTLIntelCompilerPlugin`) keeps the 3802 route above, unchanged; any other plugin (12.5's
+     `libMTLIGCCompilerPlugin` for Broadwell and Skylake, `AMDShared`) gets a service of 27's own MTLCompiler of the
+     stand-in's version, at `Versions/3202x/Libraries/MTLCompilerOS.dylib` ([native.py](native.py) cuts it from the
+     build's own cache under that install name: the stand-in holds Apple's path). That service then takes the
+     service's requests, plugin-bound and plugin-less, as 27's Metal sent them (27's AIR, no downgrade, no reply
+     cache), one at a time. A plugin file that cannot be read, or 27's compiler missing, keeps the 3802 route.
+     Plugin-less requests a service sends before it names its plugin (a library from source) still go to 31001 when
+     OCLP's 3802 is installed; without it, `MTLCodeGenServiceCreate` makes a native service at once and every
+     request is native. `HAO_STANDIN_NATIVE=0` turns the route off; `HAO_MTLCOMPILER_NATIVE` moves the compiler.
+     27's compiler takes a 12.5 plugin through its classic interface (`MTLCompilerBuildRequestWithSerializedBitcode`;
+     the IGC plugin has `AIRNTInit` but none of the `AIRNTEmit*` and `…WithModuleRef` entry points, so 27's AIRNT
+     mode stays off), and its plugin check needs the path under `/System/Library/Extensions/` (or
+     `/System/Library/PrivateFrameworks/`, `/Library/GPUBundles/`), inside a `.bundle` or `.framework`, and
+     `gpu_bundle_is_path_trusted` (libsystem_sandbox) to answer 0, as for the 3802 plugin's IGIL.
 3. **Descriptor structs.** A driver asks a descriptor for its private struct (`-_descriptorPrivate`,
    `-descriptorPrivate`) and reads fields at the offsets of the Metal it was built for, its donor: MetalOld 306 for the
    11.7.10 HD 4000 driver, Metal 263.8 for OCLP's 12.5 Intel and AMD drivers (`inputs.json` `driver_abi`). Between
@@ -631,6 +649,23 @@ empty, so the built-in template): `add1`, `saxpy_long_name`, `source`, `render-c
 spliced and 31001 reply dump byte-identical to r4's (type 13 differs only in the run's folder paths); reflection
 lines identical.
 
+## The native route files (`native.py`)
+
+```sh
+python3.14 -I metal/adapter/native.py build OUT --cache CACHE      # a pinned build's x86_64 dyld cache folder
+# OUT/root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/{32023,32024}/Libraries/MTLCompilerOS.dylib
+# OUT/root/System/Library/Extensions/<driver>.bundle/Contents/MacOS/impostor.dylib   (SKL, BDW, Bronze, X5000, X6000)
+# OUT/build.json (the build, its cache UUID, every file's sha256), OUT/work/ (cache-dylib reports, check.py records)
+```
+
+27's own MTLCompiler of each version, cut with [cache-dylib](../../release/host-tools/cache-dylib) under its new
+install name, `check.py` clean, signed ad hoc; and for each of OCLP's 12.5 MTL drivers a dylib under its impostor's
+install name that only re-exports IOKit. OCLP's `impostor.dylib` also swizzles the five descriptor-private getters,
+`-[_MTLDevice supportsFamily:]` and texture validation, and checks process names; under the shim it would translate
+the shim's donor-layout copy a second time. The drivers bind only `IOConnectCall*` (AMD also `IORegistryEntry*`) from
+it. Measured: 26B131 32023 `dc35d7f2…`, 32024 `4dd0d9cd…`; 26C62 32023 `8f7887bf…`, 32024 `7546398a…`; 0 `check.py`
+errors each. [metal/pack](../pack/README.md) `gpu-skl-metal27` ships them.
+
 ## Compile-reply cache and seed
 
 With 27's Metal every compile runs in the calling process (or, later, in one compiler service instance per client),
@@ -714,9 +749,12 @@ readdir, lstat and unlink work; `kern.osversion`, `mmap`/`mprotect`/`munmap` of 
 
 ## Host replay
 
-The host (Apple silicon, x86_64 under Rosetta) has no HD 4000. src/cache/shaders' replay interposer (`ip.dylib`) fakes
-its IOAccelerator, so OCLP's driver creates an `MTLIGAccelDevice` and the whole compile path runs, up to the
-pipeline state. The fake device makes no textures, so nothing past that (draws, read-back) can run on the host.
+The host (Apple silicon, x86_64 under Rosetta) has no HD 4000. metal/shaders' replay interposer (`ip.dylib`,
+`src/interpose.c` and `src/resources.h`) fakes its IOAccelerator, so OCLP's driver creates an `MTLIGAccelDevice` and
+the whole compile path runs, up to the pipeline state. Resources have memory: the fake shared object is a real
+`IOAccelShared` instance, so the host's own IOAccelerator makes them, and the fake kernel answers with anonymous CPU
+memory, a GPU address and the client-shared blocks (`RP_RESOURCES=0`: every resource NULL, as before). Nothing
+executes on a GPU, so draws and read-back still cannot run on the host.
 The adapter needs a runtime whose OCLP files link `/System/.../Metal` (so Metal27 serves them), not the runtime's
 own MetalOld:
 
@@ -818,27 +856,29 @@ with `--laptop-paths`): `add1`, `saxpy_long_name`, `source`, `render-color`, `re
 `HAO_REFLECTION=1`), `fc-compute`, `fc-render` at the 27 and 11 targets, `fc-coredisplay`, `stitch`, `binary-archive`
 and `device-info`: 20/20 COMPILE-OK or PASS on 26B131 and on 26C62. Reflection lines and the 60 `device-info`
 answers are identical between the builds; on 26B131 every request is byte-identical to the one before the 26C62
-changes, and the replies differ only in 3802's per-process bytes. Compute cases end with a signal in teardown on the
-fake device (exit 111), before and after.
+changes, and the replies differ only in 3802's per-process bytes. Compute cases ended with a signal in teardown on the
+fake device (exit 111), before and after; resource memory in the interposer ended that (below).
 
-**Compute teardown on the host (2026-12-15).** The signal is the fake device's, not a Metal ABI fault: under the
-runtime's own MetalOld (`host-control.sh`, the Metal the driver was built for) the same case faults at the same
-instruction with the same register values. `-[MTLIGComputePipelineState dealloc]` → `freeKernelPrivateDataAndHeaps`
-walks a `std::map` in the pipeline's decoded kernel binary whose node pointer is garbage: `storeCompilerOutput:` runs,
-but decoding the kernel binary allocates its heap through `IOAccelResourceCreate`, which the replay interposer answers
-with NULL, and the failed decode leaves the binary half filled (threadExecutionWidth 0; 32 on the laptop, where r2
-tore down cleanly).
+**Compute teardown on the host (2026-12-15).** The signal was the fake device's: decoding the kernel binary allocates
+its heap through `IOAccelResourceCreate`, which the replay interposer answered with NULL. With resource memory the 20
+cases above end with exit 0 (the 8 compute cases exited 111 before), threadExecutionWidth 32 as on the laptop (0
+before), and the stand-in's 95 requests are byte-identical to before except the 8 that name the run folder.
 
-**OCLP's 12.5 SKL driver (2026-12-15).** tests/test_replay_12_5.py runs `device-info` with the SKL driver (12.5-25)
-as the replay's driver: its `impostor.dylib` replaced by an IOKit re-export, PCI ID 0x1916, and the two device-info
-fields it tests set (selector 11's 92-byte struct, offsets 0x14 and 0x38; tests/fake_devinfo.c). The shim lets it
-through (72 ivars, 31 superclasses, 263.8's tables), 141 selectors attach to its 13 classes, and 27's
-`-initWithAcceleratorPort:` hands over to the driver's `-initializeDevice:sharedRef:`. It ends there on this host:
-the driver creates 13 resource pools and `-initializeFixedAllocators` writes into the CPU mapping of its first state
-heap, which the interposer never makes (address 0). A compile is out of reach for a second reason: the SKL device
-answers `llvmVersion` 3902 and compiles through 12.5's `AppleIntelGraphicsShared.bundle` IGC plugin
-(`libMTLIGCCompilerPlugin.dylib`, `libigc.dylib`), which OCLP pairs with the OS's own MTLCompiler (its Skylake patch
-set installs no compiler), not 31001/3802; the stand-in routes every plugin-bound request to 3802.
+**OCLP's 12.5 SKL driver (2026-12-15).** tests/test_replay_12_5.py runs the SKL driver (12.5-25) as the replay's
+driver: its `impostor.dylib` replaced by an IOKit re-export, PCI ID 0x1916, and the two device-info fields it tests set
+(selector 11's 92-byte struct, offsets 0x14 and 0x38; tests/fake_devinfo.c). The shim lets it through (72 ivars, 31
+superclasses, 263.8's tables), 141 selectors attach to its 13 classes, 27's `-initWithAcceleratorPort:` hands over to
+the driver's `-initializeDevice:sharedRef:`, and the device initializes (13 resource pools, 4 fixed allocators):
+`Intel(R) Iris(TM) Graphics 550`, llvmVersion 3902, families Mac1, Mac2, Common1–3; function pointers, dynamic
+libraries, ray tracing and binary archives answered YES by the driver. Its compiler plugin is 12.5's IGC plugin
+(`AppleIntelGraphicsShared.bundle/Contents/MacOS/libMTLIGCCompilerPlugin.dylib` with `libigc.dylib`), which the
+stand-in gives to 27's own MTLCompiler (Native route). The bundle's cases, 26B131 and 26C62 bundles each with its own
+build's `MTLCompilerOS.dylib`: 21/21 COMPILE-OK or PASS (`add1`, `saxpy_long_name`, `source`, `render-color`,
+`render-texture`, `render-source` with `HAO_REFLECTION=1`, `fc-compute`, `fc-render` at the 27 and 11 targets,
+`fc-coredisplay`, `stitch`, `linked`, `binary-archive`, `device-info`), threadExecutionWidth 32, teardown OK; the same
+21/21 with OCLP's 3802 and 31001 absent, every request then native (types 1, 13, 14, 15). With the native route off
+(`HAO_STANDIN_NATIVE=0`) OCLP's 3802 also takes the IGC plugin and compiles the downgraded modules: 20/21 (`linked`
+fails).
 
 ## Verify
 
@@ -849,6 +889,7 @@ METAL_ADAPTER_PSP=PATCHER_SUPPORT_PKG METAL_ADAPTER_BUNDLE=OUT/metal27-adapter-t
 METAL27_ROSETTA_CACHE=CACHE_26B131[:CACHE_26C62] \
 METAL_ADAPTER_R2_RESULTS=LAPTOP_RESULTS/20261112-164152 METAL_ADAPTER_TEMPLATE=R2_TEMPLATE \
 METAL_ADAPTER_R3_RESULTS=LAPTOP_RESULTS/20261112-175530 METAL_ADAPTER_INSTALLED=INSTALLED_OUT \
+METAL_ADAPTER_NATIVE=NATIVE_OUT \
     python3.14 -I -B -m unittest discover -s src/metal/adapter/tests
 ```
 
@@ -881,7 +922,12 @@ call sites above and take every struct const, each 12.5 driver's call sites are 
 compute pipeline offsets checked against both binaries' getters, the 12.5 drivers' reads landing on the right
 fields). With both cuts: `_MTLDevice`'s moved-ivar readers (above). [tests/test_replay_12_5.py](tests/test_replay_12_5.py):
 with `METAL_ADAPTER_PSP` the 12.5 drivers' impostor binds and swizzles; with `METAL_ADAPTER_HOSTRT` and a `--psp`
-`METAL_ADAPTER_BUNDLE` too, the SKL replay above.
+`METAL_ADAPTER_BUNDLE` too, the SKL replay above through this checkout's replay interposer (device-info; without
+27's own compiler the 3802 route); with `METAL_ADAPTER_NATIVE` (`native.py build` for the bundle's build) also `add1`
+and `render-color` through 27's own compiler, and `source` with OCLP's 3802 absent. `tests/test_standin.py` Native:
+the native route against fake compilers (a fat plugin linking GPUCompiler 3802 keeps the 3802 route; another plugin
+goes native with its request unchanged; an unreadable plugin, a missing native compiler and `HAO_STANDIN_NATIVE=0`
+keep the 3802 route; without 3802 every request is native).
 `tests/test_installed.py`: the installed stand-in built natively (silent, its template equal to `make.py`'s); the
 installed shim, built with an empty layout table, loaded under Rosetta into a process whose Metal is the host's own:
 quiet refusal, the process goes on (the test build still exits 70). `METAL_ADAPTER_INSTALLED=OUT` (a `make.py
