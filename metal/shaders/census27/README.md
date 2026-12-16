@@ -41,7 +41,13 @@ a compute pipeline with it attached). Per function, constants all 0 (all 1 when 
 render pipeline with a fragment stage that reads nothing (rasterization off for a `void` one); fragment functions a
 render pipeline with a position-only vertex stage, then, when Metal's link step names an input it lacks, the
 library's vertex functions that share most identifiers with it (one whose own compile fails is passed over: the
-fragment already compiled with the position-only stage). Functions with no stage (MTLB type 3, linked by other
+fragment already compiled with the position-only stage). A stage Metal answers "unresolved visible function
+reference: NAME" is compiled again with NAME linked (`MTLLinkedFunctions.functions` of that stage), as an app links
+what its stage names: the library's own NAME, else the System library that defines NAME as a visible function (MTLB
+type 4; of several, the one whose path shares the most with the stage's library; `run` writes them to `visible.tsv`),
+specialized like the stage, at most 16 names; a `[census] LINK` line names each, and results.json keeps them
+(`linked`). A visible function table gets the functions the stage links (none when it names none: a table's entries
+are the app's). Functions with no stage (MTLB type 3, linked by other
 libraries) are not asked for: `newFunctionWithName:` asserts on them on every device, the host's M4 Max included.
 
 | Class | Meaning |
@@ -49,10 +55,10 @@ libraries) are not asked for: `newFunctionWithName:` asserts on them on every de
 | `ok` | the pipeline was made |
 | `ok-fragment-unlinked` | 3802 compiled the fragment (Metal compiles it first); no vertex stage of its library linked with it on the host |
 | `not-a-pipeline-stage` | no stage (MTLB type 3), or a visible/stitchable function: used through function stitching or linking, not as a pipeline |
-| `visible-function` | calls a visible function (function pointers): the stand-in refuses them, the device answers `supportsFunctionPointers` NO |
+| `visible-function` | names a function no library of the System defines as a visible function (an app's own, MPS's generated helpers, stitched functions): Metal's "unresolved visible function reference" with every function the census could link linked |
 | `crash-SITE` | the compile ended the process; SITE from the backtrace and the compiler's own message (q2log): `igil-unsupported-function` (IGIL has no definition for a call: detail names it), `igil-max-workgroup-size`, `llvm-fatal`, `intel-plugin`, `31001-read`, `metal-validation`, `other` |
 | `compile-*` | a failed compile with Metal's error (`compile-intrinsic` names the intrinsic: also the stand-in's answer for a call the runtime has no block for) |
-| `refused-*` | the stand-in's own failed compile before 3802: `unreadable-module` (a type 31001 passes through that 32023 and 3802 cannot read: bfloat), `multisample-array`, `matrix-elements` (a simdgroup_matrix used through `thread_elements()`), `ray-tracing`, `imageblock` (imageblock data in a fragment function), `argument-buffer-texture-write` (a kernel writes a texture it reads from an argument buffer), `generic-pointer` (the generic address space from device, constant or threadgroup memory), `endless-loop` (a loop that never exits with a branch inside it) |
+| `refused-*` | the stand-in's own failed compile before 3802: `unreadable-module` (a type 31001 passes through that 32023 and 3802 cannot read: bfloat), `multisample-array`, `matrix-elements` (a simdgroup_matrix used through `thread_elements()`), `ray-tracing`, `imageblock` (imageblock data in a fragment function), `argument-buffer-texture-write` (a kernel writes a texture it reads from an argument buffer), `generic-pointer` (the generic address space from device, constant or threadgroup memory), `endless-loop` (a loop that never exits with a branch inside it), `function-pointer` (a form the function pointer lowering refuses: an address taken of a private function, another table intrinsic) |
 | `specialize`, `timeout`, `killed` | as named |
 | `census-no-partner`, `census-vertex-descriptor`, `host-rosetta` | not decided on the host: no linkable vertex stage before the fragment compiled, a stage-in type without a vertex format, Rosetta stopping the x86_64 compiler |
 
