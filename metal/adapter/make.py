@@ -286,7 +286,7 @@ def template_inc(path):
                           'static const unsigned char kTemplate[] = {\n  ' + ',\n  '.join(rows) + '\n};\n')
 
 
-STANDIN_SOURCES = ('standin.c', 'replycache.c', 'replycache.h', 'options31001.inc', 'airpass.c')
+STANDIN_SOURCES = ('standin.c', 'replycache.c', 'replycache.h', 'options31001.inc', 'airpass.c', 'native.c')
 
 
 def standin_source_sha():

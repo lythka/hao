@@ -559,6 +559,113 @@ class Routing(Harness):
         self.assertEqual((rc, sent), (0, ['001-5.req']), err)   # no module: as it is, as before
 
 
+# 27's own MTLCompiler for the native-route tests: its Create takes the process name; every call is written to FAKE_DIR
+# (native-create, native-plugin with the path, NNN-native-TYPE.req with the request's bytes).
+FAKE_NATIVE = r"""
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+typedef void (^reply_t)(unsigned, const void *, size_t, const char *);
+static int n;
+static void put(const char *name, const void *d, size_t sz) {
+  char p[1024]; snprintf(p, sizeof p, "%s/%s", getenv("FAKE_DIR"), name);
+  FILE *f = fopen(p, "wb"); if (f) { fwrite(d, 1, sz, f); fclose(f); }
+}
+void *MTLCodeGenServiceCreate(void *name) { (void)name; put("native-create", "", 0); return (void *)0x4e; }
+void MTLCodeGenServiceDestroy(void *s) { (void)s; put("native-destroy", "", 0); }
+int MTLCodeGenServiceSetPluginPath(void *s, const char *p, const void *t, size_t ts) {
+  (void)s; (void)t; (void)ts; put("native-plugin", p, strlen(p)); return 0; }
+void MTLCodeGenServiceBuildRequest(void *s, unsigned plugin, unsigned type, const void *d, size_t sz, reply_t cb) {
+  (void)s; (void)plugin;
+  char p[64]; snprintf(p, sizeof p, "%03d-native-%u.req", ++n, type); put(p, d, sz);
+  cb(0, "native", 6, NULL);
+}
+"""
+
+
+@unittest.skipUnless(have_clang(), 'needs Xcode')
+class Native(Harness):
+    """src/native.c: a service whose plugin does not link GPUCompiler 3802 compiles with 27's own MTLCompiler (a fake
+    here), its requests unchanged; a 3802 plugin keeps the 3802 route; without OCLP's 3802 every request is native."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cc = ['xcrun', 'clang', '-O1']
+        (cls.tmp / 'fake.c').write_text(FAKE_COMPILER)
+        (cls.tmp / 'native.c').write_text(FAKE_NATIVE)
+        cls.fake, cls.native = cls.tmp / 'fake.dylib', cls.tmp / 'native.dylib'
+        subprocess.run(cc + ['-dynamiclib', str(cls.tmp / 'fake.c'), '-o', str(cls.fake)], check=True)
+        subprocess.run(cc + ['-dynamiclib', str(cls.tmp / 'native.c'), '-o', str(cls.native)], check=True)
+        # plugins: one built against GPUCompiler 3802 (fat, x86_64 and arm64: the x86_64 slice is read), one not
+        (cls.tmp / 'p.c').write_text('int plugin_entry(void) { return 0; }\n')
+        (cls.tmp / 'llvm.c').write_text('int llvm_entry(void) { return 0; }\n')
+        llvm = cls.tmp / 'libLLVM.dylib'
+        fat = ['-arch', 'x86_64', '-arch', 'arm64']
+        subprocess.run(cc + fat + ['-dynamiclib', '-install_name',
+                                   '/System/Library/PrivateFrameworks/GPUCompiler.framework/Versions/3802/Libraries/libLLVM.dylib',
+                                   str(cls.tmp / 'llvm.c'), '-o', str(llvm)], check=True)
+        cls.p3802, cls.pigc = cls.tmp / 'libMTLIntelCompilerPlugin.dylib', cls.tmp / 'libMTLIGCCompilerPlugin.dylib'
+        subprocess.run(cc + fat + ['-dynamiclib', str(cls.tmp / 'p.c'), str(llvm), '-o', str(cls.p3802)], check=True)
+        subprocess.run(cc + ['-arch', 'x86_64', '-dynamiclib', str(cls.tmp / 'p.c'), '-o', str(cls.pigc)], check=True)
+        for f in (cls.fake, cls.native):
+            subprocess.run(['codesign', '-f', '-s', '-', str(f)], check=True, capture_output=True)
+
+    def send(self, typ, req, plugin=None, **env):
+        out = self.tmp / 'fake-out'
+        shutil.rmtree(out, ignore_errors=True)
+        out.mkdir()
+        e = {'HAO_REPLY_CACHE': '0', 'HAO_MTLCOMPILER_31001': str(self.fake), 'HAO_MTLCOMPILER_3802': str(self.fake),
+             'HAO_MTLCOMPILER_NATIVE': str(self.native), 'HAO_LLVM_HELPER_31001': '/nonexistent/helper',
+             'HAO_METAL_COMPAT': '0', 'HAO_FE_MODULE_CACHE': '', 'HAO_DOWNGRADE_TEMPLATE': str(self.template),
+             'FAKE_DIR': str(out), 'HARNESS_3802': '1', **env}
+        if plugin:
+            e['HARNESS_PLUGIN'] = str(plugin)
+        rc, rep, err = self.run_h('send', typ, self.put('n.req', req), env=e)
+        return rc, rep, err, sorted(p.name for p in out.iterdir())
+
+    def module_request(self):
+        return request(b'f\0', b'\xde\xc0\x17\x0b' + bytes(28))
+
+    def test_a_3802_plugin_keeps_the_3802_route(self):
+        rc, rep, err, sent = self.send(1, self.module_request(), plugin=self.p3802)
+        self.assertEqual((rc, sent), (0, ['001-7.req', '002-1.req']), err)   # downgraded by 31001, then 3802
+        self.assertNotIn('own compiler', err)
+
+    def test_another_plugin_compiles_with_27s_own_compiler(self):
+        req = self.module_request()
+        rc, rep, err, sent = self.send(1, req, plugin=self.pigc)
+        self.assertEqual((rc, rep), (0, b'native'), err)
+        self.assertEqual(sent, ['001-native-1.req', 'native-create', 'native-plugin'], err)
+        self.assertEqual((self.tmp / 'fake-out/001-native-1.req').read_bytes(), req)          # the request unchanged
+        self.assertEqual((self.tmp / 'fake-out/native-plugin').read_text(), str(self.pigc))
+        self.assertIn("(no GPUCompiler 3802 link): 27's own compiler", err)
+
+    def test_an_unreadable_plugin_keeps_the_3802_route(self):
+        rc, rep, err, sent = self.send(1, self.module_request(), plugin='/nonexistent/plugin.dylib')
+        self.assertEqual((rc, sent), (0, ['001-7.req', '002-1.req']), err)
+
+    def test_without_27s_own_compiler_the_3802_route_answers(self):
+        rc, rep, err, sent = self.send(1, self.module_request(), plugin=self.pigc, HAO_MTLCOMPILER_NATIVE='/nonexistent/os')
+        self.assertEqual((rc, sent), (0, ['001-7.req', '002-1.req']), err)
+        self.assertIn("27's own compiler not available, the 3802 route keeps it", err)
+
+    def test_ab_switch_keeps_every_service_on_the_3802_route(self):
+        rc, rep, err, sent = self.send(1, self.module_request(), plugin=self.pigc, HAO_STANDIN_NATIVE='0')
+        self.assertEqual((rc, sent), (0, ['001-7.req', '002-1.req']), err)
+
+    def test_without_oclps_3802_every_request_is_native(self):
+        src = struct.pack('<QQ', 8, 4) + b'kernel\0\0' + b'-O2\0'
+        rc, rep, err, sent = self.send(13, src, HAO_MTLCOMPILER_3802='/nonexistent/3802')     # plugin-less
+        self.assertEqual((rc, rep, sent), (0, b'native', ['001-native-13.req', 'native-create']), err)
+        self.assertEqual((self.tmp / 'fake-out/001-native-13.req').read_bytes(), src)
+        rc, rep, err, sent = self.send(1, self.module_request(), plugin=self.pigc, HAO_MTLCOMPILER_3802='/nonexistent/3802')
+        self.assertEqual((rc, sent), (0, ['001-native-1.req', 'native-create', 'native-plugin']), err)
+        rc, rep, err, sent = self.send(1, self.module_request(), plugin=self.p3802, HAO_MTLCOMPILER_3802='/nonexistent/3802')
+        self.assertEqual((rc, sent), (0, ['001-native-1.req', 'native-create', 'native-plugin']), err)
+        self.assertIn('built for MTLCompiler 3802, which is not installed', err)
+
+
 @unittest.skipUnless(os.environ.get('METAL_ADAPTER_31001_LAZY'), 'set METAL_ADAPTER_31001_LAZY')
 class OptionTable(unittest.TestCase):
     """src/options31001.inc is what options31001.py reads from the pinned 31001 libGPUCompilerImplLazy.dylib."""
