@@ -16,6 +16,7 @@ HERE = Path(__file__).resolve().parent
 spec = importlib.util.spec_from_file_location('pack', HERE.parent / 'pack.py')
 pack = importlib.util.module_from_spec(spec); spec.loader.exec_module(pack)
 SPEC = json.loads((HERE.parent / 'gpu-hd4000-metal27.json').read_text())
+SKL = json.loads((HERE.parent / 'gpu-skl-metal27.json').read_text())
 HAVE_CLANG = sys.platform == 'darwin' and shutil.which('xcrun') is not None
 
 
@@ -108,6 +109,27 @@ class Build(Fixture):
         (self.m27 / 'build.json').write_text(json.dumps({'inputs': {'x86_64_cache_uuid': 'bb'}, 'files': []}))
         self.assertEqual(self.build(), 2)
 
+    def test_every_local_cut_checked_by_its_cache_and_files(self):
+        nat = self.tmp / 'nat'
+        (nat / 'root/usr/lib').mkdir(parents=True)
+        (nat / 'root/usr/lib/libN.dylib').write_bytes(b'native')
+        spec = json.loads(json.dumps(self.spec))
+        spec['inputs']['native'] = {'local': '--input native=DIR', 'cache_uuid': {'27X1': 'aa'}}
+        spec['files'].append({'to': 'usr/lib/libN.dylib', 'from': 'native:root/usr/lib/libN.dylib', 'verify': 'build-record'})
+        cases = (('aa', ['usr/lib/libN.dylib'], 0), ('bb', [], 2), ('aa', ['usr/lib/gone.dylib'], 2))
+        for i, (uuid, files, want) in enumerate(cases):
+            (nat / 'build.json').write_text(json.dumps({'inputs': {'x86_64_cache_uuid': uuid}, 'files': files}))
+            with self.subTest(case=i):
+                self.assertEqual(self.build(f'n{i}', '--input', f'native={nat}', spec=spec), want)
+
+    def test_shim_without_the_donor_tables_refused(self):
+        spec = json.loads(json.dumps(self.spec))
+        spec['inputs']['metal27']['layout_donors'] = ['263.8']
+        self.assertEqual(self.build('o1', spec=spec), 2)
+        (self.m27 / 'build.json').write_text(json.dumps({'inputs': {'x86_64_cache_uuid': 'aa', 'layout_donors': ['306.3.5', '263.8']},
+                                                         'files': ['usr/lib/libX.dylib']}))
+        self.assertEqual(self.build('o2', spec=spec), 0)
+
     def test_repairs_need_the_system_they_replace(self):
         self.assertEqual(self.build('o1', '--input', f'repairs={self.rep}'), 2)          # no --system
         (self.system / 'System/lib.metallib').write_bytes(b'another build')
@@ -162,15 +184,24 @@ def split(names):
 
 
 class Runtime(Fixture):
-    """A pack with the compiler stand-in carries a runtime holding every helper the checkout generates."""
-    def with_runtime(self, names):
+    """A pack with the compiler stand-in and OCLP's 3802 carries a runtime holding every helper the checkout
+    generates; one without 3802 (27's own compiler only) needs none."""
+    def with_runtime(self, names, with_3802=True):
         a = self.store / 'artifacts/a'
         (a / 'standin').write_bytes(b'standin')
         (a / 'runtime').write_bytes(split(names))
         spec = json.loads(json.dumps(self.spec))
         spec['files'] += [{'to': pack.STANDIN, 'from': 'a:standin', 'sha256': sha(b'standin')},
                           {'to': pack.RUNTIME, 'from': 'a:runtime', 'sha256': sha(split(names))}]
+        if with_3802:
+            spec['files'].append({'to': pack.COMPILER_3802, 'from': 'a:standin', 'sha256': sha(b'standin')})
         return spec
+
+    def test_without_3802_no_runtime_is_needed(self):
+        spec = self.with_runtime([], with_3802=False)
+        spec['files'] = [e for e in spec['files'] if e['to'] != pack.RUNTIME]
+        self.assertEqual(self.build('out', spec=spec), 0)
+        self.assertNotIn('runtime', self.manifest())
 
     def test_runtime_with_every_helper(self):
         helpers = sorted(pack.generated_helpers())
@@ -218,6 +249,54 @@ class CommittedSpec(unittest.TestCase):
         targets = {'/' + e['to'] for e in SPEC['files']}
         for d in edit['add']:
             self.assertIn(d, targets)
+
+
+class SkylakeSpec(unittest.TestCase):
+    """gpu-skl-metal27: OCLP's intel_skylake.py and monterey_opencl.py file set for macOS 26 and later (PatcherSupportPkg
+    2.0.5), 27's Metal with the shim and stand-ins, 27's own MTLCompiler, OCLP's impostor replaced; no legacy compiler."""
+
+    def test_every_entry_is_pinned_or_checked_by_its_build_record(self):
+        for e in SKL['files']:
+            self.assertTrue(e.get('tree') or e.get('sha256') or e.get('verify') == 'build-record', e['to'])
+            self.assertIn(e['from'].split(':')[0], SKL['inputs'])
+        self.assertEqual(set(SKL['builds']), {'26B131', '26C62'})
+        for name in ('metal27', 'native'):
+            self.assertEqual(SKL['inputs'][name]['cache_uuid'], SPEC['inputs']['metal27']['cache_uuid'])
+        self.assertEqual(SKL['inputs']['metal27']['layout_donors'], ['263.8'])
+
+    def test_oclps_skylake_file_set(self):
+        src = {e['to']: e['from'] for e in SKL['files']}
+        ext = 'System/Library/Extensions/'
+        want = {'AppleIntelSKLGraphics.kext': '12.5-23.4', 'AppleIntelSKLGraphicsFramebuffer.kext': '12.5-23.4',
+                'AppleIntelSKLGraphicsGLDriver.bundle': '12.5', 'AppleIntelSKLGraphicsMTLDriver.bundle': '12.5-25',
+                'AppleIntelSKLGraphicsVADriver.bundle': '12.5', 'AppleIntelSKLGraphicsVAME.bundle': '12.5',
+                'AppleIntelGraphicsShared.bundle': '12.5'}
+        for name, payload in want.items():
+            self.assertEqual(src[ext + name], f'psp:{payload}/{ext}{name}')
+        for sub in ('Libraries', 'Resources'):
+            rel = f'System/Library/Frameworks/OpenCL.framework/Versions/A/{sub}'
+            self.assertEqual(src[rel], f'psp:12.5/{rel}')
+
+    def test_impostor_replaced_after_the_driver_tree(self):
+        order = [e['to'] for e in SKL['files']]
+        imp = 'System/Library/Extensions/AppleIntelSKLGraphicsMTLDriver.bundle/Contents/MacOS/impostor.dylib'
+        drv = 'System/Library/Extensions/AppleIntelSKLGraphicsMTLDriver.bundle'
+        self.assertGreater(order.index(imp), order.index(drv))
+        self.assertTrue(next(e for e in SKL['files'] if e['to'] == imp)['from'].startswith('native:'))
+
+    def test_27s_own_compiler_and_no_legacy_compiler(self):
+        targets = {e['to'] for e in SKL['files']}
+        for v in (32023, 32024):
+            self.assertIn(f'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/{v}/Libraries/MTLCompilerOS.dylib', targets)
+            self.assertIn(f'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/{v}/MTLCompiler', targets)
+        self.assertFalse([t for t in targets if '/Versions/3802' in t or '/Versions/31001' in t or 'MetalOld' in t])
+        self.assertIn('System/Library/Frameworks/Metal.framework/Versions/A/Metal', targets)
+        self.assertNotIn(pack.RUNTIME, targets)
+
+    def test_installer_entry(self):
+        i = SKL['installer']
+        self.assertEqual((i['id'], i['category'], i['default_enabled']), ('gpu-skl-metal27', 'hardware', False))
+        self.assertEqual(set(i['conflicts']), {'gpu-hd4000', 'gpu-hd4000-metal27', 'gpu-metal-native'})
 
 
 if __name__ == '__main__':

@@ -12,7 +12,8 @@ for BUILD before anything is written; any mismatch, a missing required input, or
 stops the build and OUT is not left behind. Inputs come from the store (STORE/<path> as SPEC names it), from a
 local build (--metal27: make.py installed's output; --input NAME=DIR for any other input), and from the target System
 (--system, read only: its build, and the sha256 of each library a repaired metallib replaces).
-A pack with the compiler stand-in must carry an Intel runtime holding every helper block this checkout generates.
+A pack with the compiler stand-in and OCLP's 3802 must carry an Intel runtime holding every helper block this checkout
+generates.
 check: OUT/<pack> against its manifest: every file's sha256, mode and link, and nothing more.
 
 SPEC entries (`files`):
@@ -196,19 +197,25 @@ def resolve_inputs(spec, args, build):
 
 
 def check_metal27(spec, roots, build):
-    """make.py installed's output: cut from BUILD's own x86_64 cache (the pinned UUID), its four files present."""
-    if 'metal27' not in roots:
-        return
-    rec = json.loads((roots['metal27'] / 'build.json').read_text())
-    want = spec['inputs']['metal27'].get('cache_uuid', {}).get(build)
-    got = rec.get('inputs', {}).get('x86_64_cache_uuid')
-    if not want:
-        raise Refused(f'metal27: no pinned x86_64 cache for {build}')
-    if got != want:
-        raise Refused(f'metal27: cut from x86_64 cache {got}, {build} has {want}')
-    for f in rec.get('files', []):
-        if not (roots['metal27'] / 'root' / f).is_file():
-            raise Refused(f'metal27: {f} missing')
+    """Local builds cut from a build's own x86_64 cache (metal27: make.py installed; native: metal/adapter native.py
+    build): each input with `cache_uuid` pins must name BUILD's cache in its build.json and hold every file it lists;
+    `layout_donors` (metal27), when the spec names them, must all be in the shim (a 12.5 driver needs 263.8's tables)."""
+    for name, inp in spec['inputs'].items():
+        if 'cache_uuid' not in inp or name not in roots:
+            continue
+        rec = json.loads((roots[name] / 'build.json').read_text())
+        want = inp['cache_uuid'].get(build)
+        got = rec.get('inputs', {}).get('x86_64_cache_uuid')
+        if not want:
+            raise Refused(f'{name}: no pinned x86_64 cache for {build}')
+        if got != want:
+            raise Refused(f'{name}: cut from x86_64 cache {got}, {build} has {want}')
+        for f in rec.get('files', []):
+            if not (roots[name] / 'root' / f).is_file():
+                raise Refused(f'{name}: {f} missing')
+        missing = [d for d in inp.get('layout_donors', []) if d not in rec.get('inputs', {}).get('layout_donors', [])]
+        if missing:
+            raise Refused(f'{name}: the shim has no descriptor tables for donor {", ".join(missing)} (build it with --psp)')
 
 
 def check_repairs(spec, roots, build, system):
@@ -361,6 +368,7 @@ def stack_identity(tree):
 
 RUNTIME = 'System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split'
 STANDIN = 'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler'
+COMPILER_3802 = 'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/3802/MTLCompiler'
 
 
 def runtime_blocks(data):
@@ -393,8 +401,9 @@ def generated_helpers():
 def check_runtime(tree):
     """The stand-in fails a compile whose downgraded module calls an `air.*` function the runtime has no block for
     (metal/adapter src/airpass.c), and its AIR translation calls the runtime's helper blocks: a pack with the stand-in
-    carries a runtime holding every helper this checkout generates."""
-    if not (tree / STANDIN).is_file():
+    and OCLP's 3802 compiler (the route that downgrades) carries a runtime holding every helper this checkout
+    generates. A pack without 3802 compiles with 27's own compiler only (src/native.c): no runtime check."""
+    if not (tree / STANDIN).is_file() or not (tree / COMPILER_3802).is_file():
         return None
     if not (tree / RUNTIME).is_file():
         raise Refused(f'{RUNTIME}: not in the pack, which has the compiler stand-in')
