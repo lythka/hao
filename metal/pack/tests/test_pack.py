@@ -95,6 +95,10 @@ class Build(Fixture):
         self.assertTrue((self.tmp / 'out/p/usr/opt.bin').exists())
         self.assertEqual(self.manifest()['omitted'], [{'input': 'repairs', 'reason': 'no input for 27X1'}])
 
+    def test_unknown_option_refused(self):
+        self.assertEqual(self.build('out', '--with', 'extras'), 2)     # a misspelt option does not build the default
+        self.assertFalse((self.tmp / 'out').exists())
+
     def test_pin_mismatch_refused_and_nothing_left(self):
         (self.store / 'artifacts/a/one.bin').write_bytes(b'two')
         self.assertEqual(self.build(), 2)
@@ -297,7 +301,93 @@ class Seeds(Fixture):
         self.assertIn('key format 2', self.omitted(self.seed(key_format=2))[0])
 
 
+class Provenance(Fixture):
+    """check_provenance: a built input's files against its build record, and its declared sources (files of this
+    checkout) against the record's digests or its commit; a mismatch refuses unless labelled a deliberate reuse."""
+    SRC = 'metal/pack/README.md'
+
+    def setUp(self):
+        super().setUp()
+        self.b = self.store / 'artifacts/b'
+        self.b.mkdir(parents=True)
+        (self.b / 'lib.dylib').write_bytes(b'built')
+        self.here = sha((pack.REPO / self.SRC).read_bytes())
+
+    def spec_with(self, record, **inp):
+        (self.b / 'build.json').write_text(json.dumps(record))
+        spec = json.loads(json.dumps(self.spec))
+        spec['inputs']['b'] = dict({'store': 'artifacts/b', 'built': {'record': 'build.json', 'sources': [self.SRC]}}, **inp)
+        spec['files'].append({'to': 'usr/lib/lib.dylib', 'from': 'b:lib.dylib', 'sha256': sha(b'built')})
+        return spec
+
+    def test_verified_by_digests(self):
+        for path in (self.SRC, '/elsewhere/worktree/metal/pack/README.md', 'README.md'):   # three ways to name it
+            with self.subTest(path):
+                spec = self.spec_with({'outputs': {'lib.dylib': sha(b'built')}, 'sources': {path: self.here}})
+                out = f'out-{len(path)}'
+                self.assertEqual(self.build(out, spec=spec), 0)
+                self.assertEqual(self.manifest(out)['provenance']['b'],
+                                 {'record': 'build.json', 'commit': None, 'files': 1, 'sources': 1, 'sources_verified': 1,
+                                  'status': 'verified'})
+
+    def test_contents_differ_from_the_record_refused(self):
+        spec = self.spec_with({'outputs': {'lib.dylib': sha(b'other')}, 'sources': {self.SRC: self.here}})
+        self.assertEqual(self.build(spec=spec), 2)
+        spec = self.spec_with({'outputs': {}, 'sources': {self.SRC: self.here}})     # not in the record at all
+        self.assertEqual(self.build(spec=spec), 2)
+
+    def test_source_changed_refused_unless_a_deliberate_reuse(self):
+        rec = {'outputs': {'lib.dylib': sha(b'built')}, 'sources': {self.SRC: sha(b'older')}}
+        self.assertEqual(self.build(spec=self.spec_with(rec)), 2)
+        self.assertFalse((self.tmp / 'out').exists())
+        self.assertEqual(self.build(spec=self.spec_with(rec, reuse='the known-good control')), 0)
+        b = self.manifest()['provenance']['b']
+        self.assertEqual((b['status'], b['reuse']), ('reused', 'the known-good control'))
+        self.assertEqual(b['differs'], [f'source {self.SRC}: changed since the build'])
+
+    def test_no_record_or_no_source_refused(self):
+        spec = self.spec_with({})
+        (self.b / 'build.json').unlink()
+        self.assertEqual(self.build(spec=spec), 2)
+        spec = self.spec_with({'outputs': {'lib.dylib': sha(b'built')}})               # no digest and no commit
+        self.assertEqual(self.build(spec=spec), 2)
+
+    def test_dirty_record_is_not_a_commit(self):
+        spec = self.spec_with({'outputs': {'lib.dylib': sha(b'built')}, 'commit': 'HEAD', 'dirty': True})
+        self.assertEqual(self.build(spec=spec), 2)
+
+    @unittest.skipUnless(pack.git_unchanged('HEAD', [SRC]) is not None, 'no git checkout')
+    def test_verified_by_commit(self):
+        head = subprocess.run(['git', '-C', str(pack.REPO), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+        if pack.git_unchanged(head, [self.SRC]):
+            self.skipTest(f'{self.SRC} has changes in this checkout')
+        spec = self.spec_with({'outputs': {'lib.dylib': sha(b'built')}, 'commit': head, 'dirty': False})
+        self.assertEqual(self.build(spec=spec), 0)
+        self.assertEqual(self.manifest()['provenance']['b']['sources_verified'], 1)
+
+    def test_required_needs_every_input_declared(self):
+        spec = self.spec_with({'outputs': {'lib.dylib': sha(b'built')}, 'sources': {self.SRC: self.here}})
+        spec['provenance'] = 'required'
+        self.assertEqual(self.build(spec=spec), 2)                 # 'a' and metal27 declare nothing
+        spec['inputs']['a']['third_party'] = True
+        spec['inputs']['metal27']['verified_by'] = 'check_metal27'
+        self.assertEqual(self.build(spec=spec), 0)
+        self.assertEqual(self.manifest()['provenance']['a'], {'status': 'third-party'})
+
+
 class CommittedSpec(unittest.TestCase):
+    def test_every_input_has_its_provenance(self):
+        """Every input of the HD pack is third-party (pinned by sha256), checked elsewhere, or built with a record and
+        declared sources; a reuse says why; argbuf and the framebuffer adapter are rebuilt from this checkout."""
+        self.assertEqual(SPEC['provenance'], 'required')
+        for name, inp in SPEC['inputs'].items():
+            self.assertTrue(inp.get('third_party') or inp.get('verified_by') or inp.get('built', {}).get('sources'), name)
+            if 'reuse' in inp:
+                self.assertGreater(len(inp['reuse']), 40, name)
+        self.assertEqual(sorted(n for n, i in SPEC['inputs'].items() if 'reuse' in i), ['compat', 'igil'])
+        for rel in (s for i in SPEC['inputs'].values() for s in i.get('built', {}).get('sources', [])):
+            self.assertTrue((pack.REPO / rel).exists(), rel)
+
     def test_every_entry_is_pinned_or_checked_by_its_build_record(self):
         for e in SPEC['files']:
             if 'edit' in e:
@@ -329,7 +419,8 @@ class CommittedSpec(unittest.TestCase):
 
 class SkylakeSpec(unittest.TestCase):
     """gpu-skl-metal27: OCLP's intel_skylake.py and monterey_opencl.py file set for macOS 26 and later (PatcherSupportPkg
-    2.0.5), 27's Metal with the shim and stand-ins, 27's own MTLCompiler, OCLP's impostor replaced; no legacy compiler."""
+    2.0.5), 27's Metal with the shim, OCLP's impostor replaced; no legacy compiler. The System's own MTLCompiler is left
+    alone; option standin adds the stand-ins with 27's own MTLCompiler beside them (the native route)."""
 
     def test_every_entry_is_pinned_or_checked_by_its_build_record(self):
         for e in SKL['files']:
@@ -360,11 +451,15 @@ class SkylakeSpec(unittest.TestCase):
         self.assertGreater(order.index(imp), order.index(drv))
         self.assertTrue(next(e for e in SKL['files'] if e['to'] == imp)['from'].startswith('native:'))
 
-    def test_27s_own_compiler_and_no_legacy_compiler(self):
+    def test_27s_own_compiler_untouched_unless_the_standin_option(self):
         targets = {e['to'] for e in SKL['files']}
+        option = {e['to']: e.get('option') for e in SKL['files']}
         for v in (32023, 32024):
-            self.assertIn(f'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/{v}/Libraries/MTLCompilerOS.dylib', targets)
-            self.assertIn(f'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/{v}/MTLCompiler', targets)
+            for t in (f'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/{v}/Libraries/MTLCompilerOS.dylib',
+                      f'System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/{v}/MTLCompiler'):
+                self.assertEqual(option[t], 'standin', t)
+        self.assertEqual({t for t, o in option.items() if 'MTLCompiler.framework' in t and o != 'standin'}, set())
+        self.assertEqual({o for o in option.values() if o}, {'standin'})
         self.assertFalse([t for t in targets if '/Versions/3802' in t or '/Versions/31001' in t or 'MetalOld' in t])
         self.assertIn('System/Library/Frameworks/Metal.framework/Versions/A/Metal', targets)
         self.assertNotIn(pack.RUNTIME, targets)

@@ -439,7 +439,16 @@ installs them.
      stand-in's version, at `Versions/3202x/Libraries/MTLCompilerOS.dylib` ([native.py](native.py) cuts it from the
      build's own cache under that install name: the stand-in holds Apple's path). That service then takes the
      service's requests, plugin-bound and plugin-less, as 27's Metal sent them (27's AIR, no downgrade, no reply
-     cache), one at a time. A plugin file that cannot be read, or 27's compiler missing, keeps the 3802 route.
+     cache), not serialized by the stand-in. A plugin file that cannot be read keeps the 3802 route; a plugin for
+     27's compiler when that compiler cannot be loaded fails `SetPluginPath` and every request of the service (no
+     other compiler gets them). The service table is a list (no capacity) under a lock held only to find, add or
+     retire an entry: 27's compiler and 27's reply handler run with nothing held, so a handler may compile again or
+     make a service on another thread; each call holds a reference to its service, and `MTLCodeGenServiceDestroy`
+     during a build (or before a reply that comes after `BuildRequest` returned) destroys the native service after
+     it; a request's handler gets the first reply only. Measured with 27's own compiler (26C62 and 26B131, 32023 and
+     32024, a type-13 request; the reply handler waits for another thread's `MTLCodeGenServiceCreate`): before, the
+     handler waited out its 5 s and the compile took 5.56–5.58 s; now the other thread's call returns at once and the
+     compile takes 0.55–0.56 s.
      Plugin-less requests a service sends before it names its plugin (a library from source) still go to 31001 when
      OCLP's 3802 is installed; without it, `MTLCodeGenServiceCreate` makes a native service at once and every
      request is native. `HAO_STANDIN_NATIVE=0` turns the route off; `HAO_MTLCOMPILER_NATIVE` moves the compiler.
@@ -514,8 +523,9 @@ installs them.
    the answer a device without the feature gives, by the rules of
    [metalold-selectors](../../shims/metalold-selectors/README.md) (MetalOld's equivalent), whose answers it reuses
    where 27 does not answer them either. **When:** at the first `-[MTLIOAccelDevice initWithAcceleratorPort:]` for a
-   device class of another image (the driver's init reaches it through `super`; 27's `MTLIOAccelService` makes every
-   such device that way), every class of that image is attached, before any queue, buffer or encoder exists. dyld
+   device class of a managed driver image that is admitted (Driver ABI, Device admission, below; the driver's init
+   reaches it through `super`; 27's `MTLIOAccelService` makes every such device that way), every class of that image is
+   attached, before any queue, buffer or encoder exists. dyld
    reports a new image to add-image callbacks before the Objective-C runtime knows its classes, and the runtime's
    load-image callback holds its lock, so neither can add a method. **What:** a driver class whose superclass is
    outside the image gets the donor methods of each 27 base class above it, unless it already answers with code
@@ -533,13 +543,13 @@ installs them.
 
    | Class (27 base) | Selectors | Answer |
    |---|---|---|
-   | queue | `add/removeResidencySet(s)` | no-op: the device never hands out a residency set |
-   | command buffer, every encoder | `useResidencySet(s)` | no-op |
+   | queue | `add/removeResidencySet(s)` | no-op: the device makes no residency set (below), so the only set it can be handed is nil; a set that is not nil (another device's) is reported once |
+   | command buffer, every encoder | `useResidencySet(s)` | the same |
    | device | `newResidencySetWithDescriptor:error:` | nil and `NSCocoaErrorDomain`/`NSFeatureUnsupportedError` (27's base returned nil without an error) |
-   | every encoder, parallel encoder | `barrierAfterQueueStages:beforeStages:` | no-op: the driver runs a queue's encoders in order and tracks hazards itself; 27's compute memory barrier on this class only posts a notification |
+   | every encoder, parallel encoder | `barrierAfterQueueStages:beforeStages:` | no-op, reported once: ordering is left to Metal's hazard tracking of tracked resources and to the driver's pass boundaries (Ordering, below) |
    | render, compute encoder | the 8 dynamic-attribute-stride setters | the static call; another stride than `MTLAttributeStrideStatic` is bound with the pipeline's stride and reported once (unified log) |
    | render encoder | `setDepthTestMinBound:maxBound:` | no-op; bounds other than [0, 1] reported once |
-   | compute encoder | `useHeap:`, `useHeaps:count:` | no-op, as 27's render encoder of this class |
+   | compute encoder | `useHeap:`, `useHeaps:count:` | no-op, as 27's render encoder of this class (libargbuf's hook, when present, turns its emulated heaps into `useResources`; Ordering, below) |
    | device | `newIndirectCommandBufferWithDescriptor:maxCommandCount:options:` | nil: nothing can run one here (the render encoder's execute calls are abstract stubs in 27 and in MetalOld, the compute ones do nothing; the device answers both indirect-command-buffer capabilities NO), so no buffer is made and a caller takes its direct path. This replaces a working 27 method on purpose |
    | render encoder | `executeCommandsInBuffer:withRange:`, `…indirectBuffer:indirectBufferOffset:` | no-op, reported once |
    | render, compute, blit encoder | `sampleCountersInBuffer:atSampleIndex:withBarrier:`; blit `resolveCounters:inRange:destinationBuffer:destinationOffset:` | no-op: the device has no counter sets, so no sample buffer of it exists |
@@ -569,6 +579,20 @@ installs them.
    | heap | `detachBacking`, `replaceBackingWithRanges:readOnly:` (optional SPI that 27 stubs) | NO |
    | device, texture | metalold-selectors' 15 that nobody answers under 27 (`newBufferWithDescriptor:`, `newBufferWith…gpuAddress:`, `newTextureWithBytesNoCopy:…`, `newLibraryWithGraphs…`, `newLibraryWithCIFilters…`, `newIndirectArgumentEncoderWithArguments:`, `newMotionEstimationPipelineWithDescriptor:`, `newResourceGroupFromResources:count:`, `newTextureLayoutWithDescriptor:…`, `newCompressedTextureViewWithPixelFormat:…`; the two page-size sparse tile sizes are in the capability table below) | metalold-selectors' answers |
 
+   **Ordering and residency (what the no-ops rest on).** Residency: exact. The device makes no residency set, so
+   there is nothing to add, remove or use, and the driver makes a command buffer's resources resident from what it
+   is told (bound resources, `useResource(s)`). Queue barriers: nothing here adds ordering the driver does not give.
+   27's own barrier on this device class (`-[MTLIOAccelComputeCommandEncoder memoryBarrierWithScope:]`) only posts a
+   notification. The 11.7.10 driver's own `memoryBarrierWithScope:…`, `textureBarrier` and fences act inside a render
+   pass or between encoders through its fence lists, not on a queue. For tracked resources (Metal's default), Metal
+   orders dependent passes whatever a barrier asks. Untracked resources and heaps across passes rely on the
+   driver's pass boundaries alone, which is not proven. `useHeap(s):` on compute relies on the heap's resources being
+   resident through the driver's own tracking, as on 27's render encoder of this class. Laptop proofs needed: (1) a
+   producer kernel writing an untracked buffer, then a consumer kernel in the next pass of one command buffer, with
+   and without the barrier, 1,000 iterations; (2) the same with a render pass as producer; (3) a kernel reading a
+   real driver heap's buffer through an argument buffer after compute `useHeap:`. Until then, the barrier report
+   (`log show --predicate 'subsystem == "org.hao.metal27"'`) names the processes that ask for one.
+
    **Function pointers ([src/fnptr.m](src/fnptr.m)).** For a pipeline whose compiler output carries the stand-in's
    names trailer (above), read per stage in `-storeCompilerOutput:` (compute) and the render pipeline's init with
    its two variants: `functionHandleWithFunction:`, `functionHandleWithName:` and the render per-stage hooks give a
@@ -576,11 +600,21 @@ installs them.
    Descriptor:` (compute; the render pipeline's vertex and fragment forms) gives a shared buffer of the device of
    `functionCount + 1` words, its class a subclass of the driver's own buffer class with `setFunction:atIndex:`,
    `setFunctions:withRange:` and `gpuResourceID` (the buffer's GPU address), so the driver binds, tracks
-   (`useResource:`) and frees it as the buffer it is; the encoders' `set…VisibleFunctionTable(s):` bind such a table
-   as the buffer at that index. The device answers `supportsFunctionPointers` and `supportsFunctionPointersFromRender`
-   YES when its compiler is OCLP's 3802 (`llvmVersion` 3802: the stand-in lowers every stage of such a device),
-   otherwise the driver's own answer; `supportsBinaryFunctionPointers` stays the driver's (HD 4000: NO). A pipeline
-   without the trailer (OCLP's 12.5 drivers on 27's own compiler) keeps the driver's own handles and tables.
+   (`useResource:`) and frees it as the buffer it is. The encoders' `set…VisibleFunctionTable(s):` bind such a table
+   as the buffer at that index. A table that cannot be made is nil, never an ordinary buffer: no device, more than
+   2^24 entries, no buffer, or a buffer whose contents cannot be written. The device answers
+   `supportsFunctionPointers` YES when its compiler is OCLP's 3802 (`llvmVersion` 3802), otherwise the driver's own
+   answer. The evidence for compute: the lowered kernels run on a GPU (tests/test_fnptr.py) and compile through
+   31001 and 3802 in the host replay. `supportsFunctionPointersFromRender` stays the driver's own (HD 4000: NO). The
+   stand-in lowers a fragment stage too, and its handles and tables are made, but no lowered render stage has run on
+   any GPU and no vertex stage has been lowered in a test, so render is not claimed. Tables inside argument buffers
+   are covered for neither: the stand-in lowers table arguments only, and argbuf's encoder logs
+   `setVisibleFunctionTable(s):` as unsupported. `supportsBinaryFunctionPointers` stays the driver's (HD 4000: NO). A
+   pipeline without the trailer (OCLP's 12.5 drivers on 27's own compiler) keeps the driver's own handles and tables.
+   Host test ([tests/test_fnptr_shim.py](tests/test_fnptr_shim.py), on the fake driver): the answers with and
+   without 3802, the handles in request order and nil for an unlinked name, the table words after nulls,
+   rebinding, a write past the end and ranges (one running past the end), the compute encoder binding tables (and a
+   nil in a range) as buffers, and nil with no buffer or with a buffer without contents (the buffer released).
    `HAO_METAL27_FNPTR=0` turns this off. Host replay: on the HD 4000, `fnptr` gives handles 1, 2, 3 (the request's
    order) and table words 4, 2, 1, 3, 2, `fnptr-render` a fragment handle and table; on the SKL driver (27's own
    compiler and the IGC plugin, 27's AIR as it is) both compute pipelines compile and the driver makes its own handles
@@ -657,9 +691,56 @@ of them, among them 31 ivar offsets and `copyAndNullifyRefsInDescriptor`, which 
 never called).
 
 27's Metal exports every one of the 72 ivar symbols itself and its own definition wins; the shim's copies, filled at
-load from the Objective-C runtime, stand in for a Metal that does not. A driver image whose ivars or Metal
-superclasses the running Metal lacks is refused at its first device (test bundle: exit 70; installed build: logged,
-no selectors added).
+load from the Objective-C runtime, stand in for a Metal that does not.
+
+**Device admission** ([src/shim.c](src/shim.c) `hao_device_admission`, [src/selectors.m](src/selectors.m)
+`device_init`). A managed driver is an image at an `IMPORTER` path. At the first device of such an image, the
+shim checks every fact it holds about the image. The first failure refuses the image:
+
+1. this process's Metal is a pinned build's Metal27, it is the only Metal, and MetalOld is not loaded;
+2. every ivar and Metal superclass the importer binds exists, and the shim has the descriptor tables of its donor;
+3. the image is the one the facts were taken from: its LC_UUID equals the `PLUGIN` row (the main binary of
+   `inputs.json` `driver_abi`; the pack's weak-dylib edit keeps the UUID);
+4. every ivar offset the image binds, as the symbol resolves from Metal (27's own, else the shim's copy), is the
+   runtime's offset of that ivar at that moment;
+5. every library the image loads weakly is loaded. OCLP's drivers load no library weakly, so each one is a
+   device-side shim that a pack added (`libargbuf`, `libmetal-framebuffer`, `libhd4000-planes`).
+
+A refused image gets no device. Its initializer returns nil, as 27's own `-[MTLIOAccelDevice
+initWithAcceleratorPort:]` does when it cannot open the accelerator (`-[_MTLDevice init]`, then a release). The
+11.7.10 driver's initializer tests for that nil, so the object is released once, by its own class's dealloc. No
+selector is added to the image, and the refusal is written once (unified log, subsystem `org.hao.metal27`; stderr with
+`HAO_SHIM_LOG=1`; test bundle: exit 70). The verdict is kept for every later device of the image. When this
+process's Metal is refused at load (check 1), the shim installs only this hook, so a managed driver is refused and
+not left without the shim. Devices of 27's own classes and of images at no importer's path are not managed. The shim
+leaves them alone and adds no selectors to them. `HAO_METAL27_SELECTORS=0` leaves out the selectors only, not the
+admission.
+
+Host tests ([tests/test_admission.py](tests/test_admission.py), installed build, no display). On this host's x86_64
+Metal, and with `METAL_ADAPTER_INSTALLED_26C62`/`_26B131` on that build's cut Metal27 with its own descriptor
+tables, these cases are refused with one diagnostic, and each of two devices is nil and deallocated once: a Metal UUID
+that is not pinned, a missing superclass, a missing ivar, a wrong bound offset, a donor without tables, a wrong plugin
+UUID (the real table's `D5CE0008-…` against a fake driver), and a missing weak library. An admitted image gets the
+selectors. An unrelated image and 27's own `MTLIOAccelDevice` are left alone. All 8 cases passed on 26C62, 26B131 and
+the host on 2026-12-16.
+
+**The device-side shims on an installed system** ([tests/devshims_probe.m](tests/devshims_probe.m), built by
+[tests/test_devshims.py](tests/test_devshims.py)). A loadable driver can hide a missing adapter, so the probe reports,
+for each library the default device's driver image loads weakly, these facts: whether it is loaded, the image dyld
+loaded, its UUID, version and file sha256 (to compare with the pack's manifest), and the image that answers the
+selector the shim is known by (a block IMP is attributed to its invoke function's image). It then runs three
+functional checks on that device:
+
+- an argument buffer read and written by a kernel (two buffer members, 64 values);
+- a fragment function reading its colour attachment (`[[color(0)]]`, 0.25 cleared, 0.5 expected);
+- plane 1 of a two-plane IOSurface whose row pitches differ (64 and 256 bytes), read through a texture of that plane.
+
+On the host: the functional checks pass on this Mac's own GPU (the control: Metal's own answers, no shim). The
+driver section on a fake driver that weakly loads three fake shims (one deleted) gives each shim's path, UUID and
+sha256, attributes the block IMPs, and reports the missing one as not loaded. The host replay cannot run these
+checks: its 11.7.10 driver is not the pack's edited one, and its GPU is a fake. Laptop proof needed: run
+`devshims_probe` on the HD 4000 with the pack applied, compare the three sha256 with the pack manifest, and expect
+three PASS results.
 
 `make.py driver-abi --psp DIR --cache DIR` (and `bundle`/`installed` with `--psp`, into `OUT/work/driver-abi.json`)
 compares each importer's binds in the Metal it was built for with the cut: an error for an ivar, superclass, class or
@@ -772,7 +853,7 @@ Cases (`KERNEL` argument of the test program):
 | `fc-all` | every function of METALLIB with function constants (`lib/quartzcore.metallib`: QuartzCore's), each specialized with every constant 0 (or every byte `HAO_FC_FILL`) | specializations only |
 | `binary-archive` | `-newBinaryArchiveWithDescriptor:error:` with METALLIB as the archive's URL (`lib/renderbox-archive.metallib` links to RenderBox's own); with `HAO_ARCHIVE_KERNELS=LIB`, then `add1`'s compute pipeline with that archive in `binaryArchives`, and the pipeline added to a new archive that is serialized into `TMPDIR` | an archive or nil with an error, and the pipeline; add and serialize are reported only |
 | `fnptr` | `fnptr-27.metallib`: `fp_table` through a table of [twice, add_one, neg, twice] (entry `i % 4`) and `fp_addr` through taken addresses, each pipeline linking the three (`MTLLinkedFunctions.functions`) | 512 outputs exact; the handles' IDs and, for the shim's table, its words are printed |
-| `fnptr-render` | as `render-color` with `fp_fragment`, whose red channel goes through entry 0 of a fragment-stage table (twice) | as `render-color`; UNSUPPORTED when the device answers no function pointers from render stages |
+| `fnptr-render` | as `render-color` with `fp_fragment`, whose red channel goes through entry 0 of a fragment-stage table (twice) | as `render-color`; UNSUPPORTED when the stage has no function handle and the device answers no function pointers from render stages (the lowered stage still gets its handle and table; the HD 4000 device answers NO) |
 | `device-info` | `supportsFamily:` for every GPU family, the capability getters that gate paths the driver has no code for, a few limits | every answer printed (`[test] family`, `capability`, `value`); nothing raised |
 
 Render read-back: a blit `synchronizeResource:` of the managed target, then `getBytes:`. On the host's own GPU
@@ -873,6 +954,26 @@ install name that only re-exports IOKit. OCLP's `impostor.dylib` also swizzles t
 the shim's donor-layout copy a second time. The drivers bind only `IOConnectCall*` (AMD also `IORegistryEntry*`) from
 it. Measured: 26B131 32023 `dc35d7f2…`, 32024 `4dd0d9cd…`; 26C62 32023 `8f7887bf…`, 32024 `7546398a…`; 0 `check.py`
 errors each. [metal/pack](../pack/README.md) `gpu-skl-metal27` ships them.
+
+## Donor drivers in a dyld cache (`donors.py`)
+
+```sh
+python3.14 -I metal/adapter/donors.py inventory EXTENSIONS [--name KBL] [--cache DIR ARCH] [--map MAP]
+python3.14 -I metal/adapter/donors.py closure DIR ARCH IMAGE [--root DIR]... [--target DIR ARCH] [--direct]
+python3.14 -I metal/adapter/donors.py cut DIR ARCH IMAGE OUT
+```
+
+A donor bundle whose executable is in the donor OS's dyld cache, not beside it: `inventory` lists each bundle's files
+and whether its executable is present, and finds a missing one in the cache (file, LC_UUID, segments); `closure` its
+dependencies, recursively, against another OS's cache; `cut` extracts it with
+[cache-dylib](../../release/host-tools/cache-dylib), runs `check.py` (errors split into instructions Ivy Bridge lacks and
+structural ones) and signs a copy ad hoc. Measured 2026-12-16 on macOS 26's 25G342 (`di-extensions-donors-25G342-20261110`,
+its only cache is x86_64h): the KBL and ICL MTL and GL bundles hold `libigdmd.dylib` and no executable; the four are in
+`dyld_shared_cache_x86_64h.03`. Cut: 0 structural errors each (CPU-only errors: KBL MTL 1,164, ICL MTL 1,191, KBL GL
+7,795, ICL GL 7,820, instructions Haswell and later have); every symbol they bind exists in 26B131. Against 27's
+Metal (abi.py drift, donor 25G342's Metal 373.7.1): KBL and ICL MTL each bind 36 ivars, 23 superclasses, 0 errors
+(26C62: 27 deltas, 26B131: 23); the descriptor structs they read (30 call sites each) keep every field in 27: no
+translation tables. Their IGC plugin (26's, x86_64h, AIRNT version 17) links no GPUCompiler 3802: the native route.
 
 ## Compile-reply cache and seed
 
@@ -1148,6 +1249,26 @@ supported, the shim's capability answer). With the native route off
 (`HAO_STANDIN_NATIVE=0`) OCLP's 3802 also takes the IGC plugin and compiles the downgraded modules: 20/21 (`linked`
 fails).
 
+**Skylake: the stand-in against 27's own MTLCompiler loaded without it (2026-12-16).** The same SKL replay, with
+the bundle's stand-ins (this checkout) or with 27's own MTLCompiler of one version (`native.py`'s cut of that build)
+at both `Versions/3202x/MTLCompiler` paths, so 27's Metal loads Apple's compiler itself and no stand-in is in the
+process (checked in each run's load log). Routes: stand-in 32023, stand-in 32024 (`HAO_MTLCOMPILER_NATIVE`), stock
+32023, stock 32024, and on 26B131 also the host's own `/System` 32023 (no MTLCompiler in the bundle). 26 cases: the
+21 above at both targets, `fnptr`, `fnptr-render`, `dynamic-library`, `binary-archive` with RenderBox's archive and
+with `HAO_ARCHIVE_KERNELS` (a pipeline from an archive, a new archive, `addComputePipelineFunctions`,
+`serializeToURL`), and `async` (8 source libraries and their compute pipelines with completion handlers, 2 render
+pipelines with one, 8 pipelines from 8 threads: 36 compiler requests). 26C62: 104 runs, 26B131: 130 runs; every
+case gives the same RESULT line (timing aside), the same reflection lines and TEARDOWN OK on every route: 22
+COMPILE-OK, 3 PASS, `fnptr-render` UNSUPPORTED (`supportsFunctionPointersFromRender` NO) each. Every reply of 27's
+compiler came before its `BuildRequest` returned (164 native requests per build); in one process 27's Metal makes one
+compiler call at a time (`async`: never two in flight). With the in-process compiler 27's Metal calls a completion
+handler on its compile queue, and a compile started inside the handler `dispatch_sync`s onto that queue (libdispatch
+traps, SIGILL), with or without the stand-in: `async` starts its pipelines outside the handlers. Not covered on the
+host: 27's `MTLCompilerService` (XPC). Without the in-process switch launchd starts the host's arm64 service, which
+aborts in `CompilerPluginInterface::messageHandler` (`XPC_ERROR_CONNECTION_INTERRUPTED` for `add1`, `source`,
+`render-color`, both builds) and could not load the x86_64 IGC plugin anyway; the service, its sandbox and the plugin
+path check need a Skylake Mac.
+
 ## Verify
 
 ```sh
@@ -1200,8 +1321,13 @@ with `METAL_ADAPTER_PSP` the 12.5 drivers' impostor binds and swizzles; with `ME
 27's own compiler the 3802 route); with `METAL_ADAPTER_NATIVE` (`native.py build` for the bundle's build) also `add1`
 and `render-color` through 27's own compiler, and `source` with OCLP's 3802 absent. `tests/test_standin.py` Native:
 the native route against fake compilers (a fat plugin linking GPUCompiler 3802 keeps the 3802 route; another plugin
-goes native with its request unchanged; an unreadable plugin, a missing native compiler and `HAO_STANDIN_NATIVE=0`
-keep the 3802 route; without 3802 every request is native).
+goes native with its request unchanged; an unreadable plugin and `HAO_STANDIN_NATIVE=0` keep the 3802 route, a
+missing native compiler fails the request with nothing sent to 3802; without 3802 every request is native).
+`tests/test_native.py`: the native route's service lifecycle against a fake 27 compiler (tests/native_fake.c,
+tests/native_harness.c): a reply handler that makes a service on another thread or compiles again on its own, 8
+devices compiling at once (builds overlap), Destroy during a build and before a late reply (the native service goes
+after it), one reply per request when the compiler replies twice, 200 services, and a missing native compiler
+(SetPluginPath -1, the request fails, 3802 gets nothing); each of these failed or hung before.
 `tests/test_installed.py`: the installed stand-in built natively (silent, its template equal to `make.py`'s); the
 installed shim, built with an empty layout table, loaded under Rosetta into a process whose Metal is the host's own:
 quiet refusal, the process goes on (the test build still exits 70). `METAL_ADAPTER_INSTALLED=OUT` (a `make.py

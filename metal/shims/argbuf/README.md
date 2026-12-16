@@ -228,7 +228,7 @@ driver binds into those slots per draw.
 | sampler | 64-bit sampler handle h | sampler slot `AGB_SAMP_SLOT + h` | 10..15 (shared with clients) |
 
 Texture and buffer handles are assigned once per layout *structure* (a canonical key), dense and process-wide;
-sampler handles once per distinct sampler object.
+sampler handles per live sampler descriptor (below, Open problems 3).
 
 **Compiler side** (`iCBE.dylib`, [src/compiler](src/compiler)): a wrapper that re-exports the real iCBE (installed
 beside it as `iCBE-real.dylib`).
@@ -401,10 +401,18 @@ weak load).
 2. Handle collisions: two instances of the same layout bound in one draw share handles. Arrays of argument buffers
    are encoded but not bound per element (VFX does not use them).
 3. Samplers share Metal slots 10..15 with clients (Gen7 has no spare sampler slots). A process has 6 sampler
-   handles, one per distinct sampler state object stored in an argument buffer, never released. A 7th object gets
-   handle 0, logged "out of sampler handles" (none in Weather, 2026-12-13), and is bound at handle 0's slot like the
-   first object: a draw that uses only one of the two samples with that one's state, a draw that uses both samples
-   both with the state of whichever was bound last. Handles are per process, not per draw; no probe covers it yet.
+   handles. Each handle is held by the live sampler states of one descriptor: equivalent descriptors share one slot.
+   A sampler state takes its handle when it is made with `supportArgumentBuffers` or first encoded, and keeps it
+   while it lives. An argument buffer that refers to a sampler keeps that sampler alive. When the last sampler of a
+   descriptor is deallocated, its handle is free again. The device answers `maxArgumentBufferSamplerCount` 6. A
+   seventh descriptor made with `supportArgumentBuffers` while six are held is not made: `newSamplerStateWithDescriptor:`
+   returns nil, the API's failure answer. A sampler made without that flag is made, and encoding it in that state is
+   refused (logged; nothing is written or bound). It is never given another sampler's slot. Until 2026-12-16 the
+   seventh distinct object took handle 0, the first object's slot. Host test
+   ([tests/test_samplers.py](tests/test_samplers.py)) at the limit and at limit + 1: six descriptors take slots 0..5,
+   the seventh is nil, an equivalent descriptor shares its slot, a plain sampler gets no slot, and a freed slot is
+   taken again. If the HD 4000 driver keeps sampler states alive, slots are held for the life of the process. This
+   needs a laptop proof (probe20 with more than six states in one process). Handles are per process, not per draw.
 4. Writable AB textures (`STORE_UAV_TYPED_L u[r]`) and device-pointer stores in graphics are not rewritten.
    `LD_UAV_TYPED` reads are rewritten as 2D (correct for every kind measured).
 5. Argument-buffer contents copied by the CPU or a blit are not seen by the side table.
@@ -423,6 +431,11 @@ weak load).
    no first-boot trees (Setup Assistant, Language Chooser, the setup account's): those processes compile at an
    image's first boot until a harvest of that boot adds them. The 20261208 pack it replaces predates the
    `SAMPLER_NUM` fix.
+9. Visible and intersection function tables in argument buffers: `setVisibleFunctionTable(s):` and
+   `setIntersectionFunctionTable(s):` on the encoder are logged as unsupported, and nothing is written. The 3802
+   route's compiler stand-in lowers function tables passed as kernel arguments only (metal/adapter
+   `src/fnptr.c`), so a table member of an argument buffer has no lowered form either. The device's
+   `supportsFunctionPointers` YES covers tables as kernel arguments (metal/adapter README, Function pointers).
 
 ## Files
 

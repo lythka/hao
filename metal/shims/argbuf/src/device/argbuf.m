@@ -12,7 +12,7 @@
 //   buffer member   -> ((AGB_BUF_BTI + h) << 32) | offset    (buffer bound at buffer slot AGB_BUF_SLOT + h, offset 0)
 //   sampler member  -> 64-bit sampler handle h               (sampler bound at sampler slot AGB_SAMP_SLOT + h)
 // Texture and buffer handles are fixed per (layout structure, member): two instances of the same layout bound in the
-// same draw would collide (logged). Sampler handles are per distinct sampler state object.
+// same draw would collide (logged). Sampler handles are per live sampler descriptor (samplerTake, below).
 #import <Foundation/Foundation.h>
 #import <Metal/Metal.h>
 #import <objc/runtime.h>
@@ -258,17 +258,73 @@ static AGBInstance *instanceAt(id buffer, NSUInteger offset) {
     return i;
 }
 
-static NSMutableArray *g_samplers;
-static int32_t samplerHandle(id sampler) {
-    if (!sampler) return 0;
+// Sampler handles: AGB_SAMP_COUNT hardware slots (AGB_SAMP_SLOT + h), each held by one live sampler state or by live
+// sampler states of one equivalent descriptor (the same hardware state: they share it). A sampler takes a handle the
+// first time it is needed (made with supportArgumentBuffers, or encoded into an argument buffer) and keeps it while it
+// lives (an argument buffer that holds it keeps it alive, AGBInstance res); its handle is free again when the last
+// sampler holding it is deallocated. There is no handle past the last slot: a sampler made with supportArgumentBuffers
+// when every slot is held by another descriptor is not made (nil, the API's failure answer; the device answers
+// maxArgumentBufferSamplerCount AGB_SAMP_COUNT), and encoding a sampler made without it in that state is refused
+// (logged; nothing written, nothing bound), never mapped onto another sampler's slot.
+static struct { NSString *key; int refs; } g_samp[AGB_SAMP_COUNT];
+static char sampHoldKey, sampDescKey;
+@interface AGBSamplerHold : NSObject { @public int32_t handle; } @end
+@implementation AGBSamplerHold
+- (void)dealloc {
     os_unfair_lock_lock(&g_lock);
-    NSUInteger i = [g_samplers indexOfObjectIdenticalTo:sampler];
-    if (i == NSNotFound) {
-        if (g_samplers.count < AGB_SAMP_COUNT) { [g_samplers addObject:sampler]; i = g_samplers.count - 1; }
-        else { i = 0; agb_log("out of sampler handles"); }
-    }
+    if (handle >= 0 && handle < AGB_SAMP_COUNT && --g_samp[handle].refs == 0) g_samp[handle].key = nil;
     os_unfair_lock_unlock(&g_lock);
-    return (int32_t)i;
+}
+@end
+static NSString *samplerKey(MTLSamplerDescriptor *d) {
+    return [NSString stringWithFormat:@"%lu %lu %lu %lu %lu %lu %lu %lu %d %a %a %d %lu", (unsigned long)d.minFilter,
+            (unsigned long)d.magFilter, (unsigned long)d.mipFilter, (unsigned long)d.maxAnisotropy, (unsigned long)d.sAddressMode,
+            (unsigned long)d.tAddressMode, (unsigned long)d.rAddressMode, (unsigned long)d.borderColor, d.normalizedCoordinates,
+            d.lodMinClamp, d.lodMaxClamp, d.lodAverage, (unsigned long)d.compareFunction];
+}
+// The sampler's handle, taken now if it has none; -1 when every slot is held by other descriptors.
+static int32_t samplerTake(id sampler, NSString *key) {
+    if (!sampler) return 0;
+    AGBSamplerHold *h = objc_getAssociatedObject(sampler, &sampHoldKey);
+    if (h) return h->handle;
+    if (!key) key = objc_getAssociatedObject(sampler, &sampDescKey);
+    if (!key) key = [NSString stringWithFormat:@"object %p", (__bridge void *)sampler];   // no descriptor seen: itself
+    int32_t got = -1;
+    os_unfair_lock_lock(&g_lock);
+    for (int32_t i = 0; i < AGB_SAMP_COUNT && got < 0; i++) if (g_samp[i].refs && [g_samp[i].key isEqualToString:key]) got = i;
+    for (int32_t i = 0; i < AGB_SAMP_COUNT && got < 0; i++) if (!g_samp[i].refs) { got = i; g_samp[i].key = key; }
+    if (got >= 0) g_samp[got].refs++;
+    os_unfair_lock_unlock(&g_lock);
+    if (got < 0) return -1;
+    h = [AGBSamplerHold new]; h->handle = got;
+    objc_setAssociatedObject(sampler, &sampHoldKey, h, OBJC_ASSOCIATION_RETAIN);
+    return got;
+}
+// exported for the host test (tests/sampler_probe.m)
+int32_t agb_sampler_handle(id sampler);
+int32_t agb_sampler_handle(id sampler) { return samplerTake(sampler, nil); }
+// newSamplerStateWithDescriptor: on the driver's device class (agb_install; the host test: the host device's class):
+// the descriptor's key kept with the sampler, and a handle taken for one made with supportArgumentBuffers (none: nil).
+void agb_sampler_install(Class dev);
+void agb_sampler_install(Class dev) {
+    SEL s = @selector(newSamplerStateWithDescriptor:);
+    Method m = class_getInstanceMethod(dev, s);
+    if (!m) return;
+    __block IMP o = method_getImplementation(m);
+    class_replaceMethod(dev, s, imp_implementationWithBlock(^id(id d, MTLSamplerDescriptor *sd) __attribute__((ns_returns_retained)) {
+        id x = ((id (*)(id, SEL, id))o)(d, s, sd);
+        if (!x || !sd) return x;
+        NSString *key = samplerKey(sd);
+        objc_setAssociatedObject(x, &sampDescKey, key, OBJC_ASSOCIATION_RETAIN);
+        if (sd.supportArgumentBuffers && samplerTake(x, key) < 0) {
+            agb_log("refused: sampler state for argument buffers: all %d argument-buffer sampler slots are held by live "
+                    "samplers of other descriptors (maxArgumentBufferSamplerCount %d)", AGB_SAMP_COUNT, AGB_SAMP_COUNT);
+            return nil;   // x released by ARC
+        }
+        return x;
+    }), method_getTypeEncoding(m));
+    class_replaceMethod(dev, @selector(maxArgumentBufferSamplerCount),
+                        imp_implementationWithBlock(^NSUInteger(id d) { return AGB_SAMP_COUNT; }), "Q16@0:8");
 }
 
 // ---------------------------------------------------------------------------------------------------- encoder
@@ -338,7 +394,14 @@ static int32_t samplerHandle(id sampler) {
 }
 - (void)setSamplerState:(id<MTLSamplerState>)sampler atIndex:(NSUInteger)index {
     NSInteger s; AGBSlot *slot = [self slotAt:index kind:K_SAMP slot:&s]; if (!slot) return;
-    int32_t h = samplerHandle(sampler); uint64_t v = (uint32_t)h;
+    int32_t h = samplerTake(sampler, nil);
+    if (h < 0) {
+        agb_log("refused: setSamplerState index %lu: all %d argument-buffer sampler slots are held by live samplers of "
+                "other descriptors; not encoded", (unsigned long)index, AGB_SAMP_COUNT);
+        [self record:s resource:nil offset:0];
+        return;
+    }
+    uint64_t v = (uint32_t)h;
     memcpy(_dst + slot->offset, &v, 8);
     [self record:s resource:sampler offset:(NSUInteger)h];
 }
@@ -461,7 +524,7 @@ static void trace_instance(NSString *tag, NSString *where, id buffer, NSUInteger
             ? (base && s->offset < l->length ? [@"bytes " stringByAppendingString:agb_trace_hex(base + s->offset, MIN((NSUInteger)16, l->length - s->offset))] : @"")
             : [NSString stringWithFormat:@"%@%@", agb_trace_res(r), s->kind == K_BUF ? [NSString stringWithFormat:@" +%lu", (unsigned long)offs[i]] : @""];
         // a texture's or buffer's handle belongs to the layout slot; a sampler's to the sampler state stored in this
-        // instance (samplerHandle, recorded in offs), the layout slot has none
+        // instance (samplerTake, recorded in offs), the layout slot has none
         long handle = s->kind == K_SAMP ? (r ? (long)(int32_t)offs[i] : -1) : (long)s->handle;
         agb_trace_write(tag, [NSString stringWithFormat:@"  [%@] %s +%u handle %ld mem %@ %@", argIndex[@(i)], kinds[s->kind < 6 ? s->kind : 0], s->offset,
                               handle, inside ? [NSString stringWithFormat:@"%llx", v] : @"-", what]);
@@ -866,7 +929,7 @@ void agb_install(void) {
         Class cce = NSClassFromString(@"MTLIGAccelComputeCommandEncoder");
         Class rce = NSClassFromString(@"MTLIGAccelRenderCommandEncoder");
         if (!dev || !cce || !rce) { agb_log("not installed: driver classes missing"); return; }
-        g_handles = [NSMutableDictionary new]; g_samplers = [NSMutableArray new];
+        g_handles = [NSMutableDictionary new];
         // AGB_HANDLE_BASE=T,B (tests): start texture/buffer handle allocation at T and B, to exercise the top slots
         const char *hb = getenv("AGB_HANDLE_BASE");
         if (hb) { int t = 0, b = 0; if (sscanf(hb, "%d,%d", &t, &b) == 2 && t >= 0 && b >= 0) { g_nextTex = t; g_nextBuf = b; } }
@@ -878,6 +941,7 @@ void agb_install(void) {
                 if (![layout isKindOfClass:AGBLayout.class]) { agb_log("foreign layout %s", object_getClassName(layout)); return nil; }
                 return [[AGBEncoder alloc] initWithLayout:layout device:d];
             }), "@@:@");
+        agb_sampler_install(dev);
         hookStage(cce, 0, @"");
         hookStage(rce, 1, @"Vertex");
         hookStage(rce, 2, @"Fragment");

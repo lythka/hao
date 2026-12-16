@@ -22,6 +22,10 @@
 //                                                    archive.metallib: -newBinaryArchiveWithDescriptor:error:)
 //                                                  | device-info (METALLIB unused: the device's family and
 //                                                    capability answers, one line each)
+//                                                  | async (METALLIB = render-27.metallib: 8 libraries from source
+//                                                    and their compute pipelines with completion handlers, 2 render
+//                                                    pipelines with one, and 8 compute pipelines made at once from 8
+//                                                    threads; compile only)
 //      fc-*: HAO_FC_SPECIALIZED=1 specializes with a specializedName, as QuartzCore does (new_specialized)
 // Whatever Metal the process links (/System/.../Metal) is used: OCLP's wrapper + MetalOld normally, the bundle's
 // Metal27 when DYLD_FRAMEWORK_PATH points at the bundle's fw/. Prints the Metal images loaded, the device, the
@@ -39,6 +43,7 @@
 #import <Metal/Metal.h>
 #import <CoreImage/CoreImage.h>
 #import <IOKit/IOKitLib.h>
+#include <dlfcn.h>
 #include <execinfo.h>
 #include <mach-o/dyld.h>
 #include <mach-o/loader.h>
@@ -46,15 +51,38 @@
 #include <objc/message.h>
 #include <objc/runtime.h>
 #include <signal.h>
+#include <sys/ucontext.h>
 #include <unistd.h>
 
 static const char *gKernel = "?";
 static volatile int gTeardown;  // set once RESULT is printed: what follows is releasing the objects
 static void say(const char *s) { write(2, s, strlen(s)); }
-static void on_fatal(int sig) {
+// the faulting thread's frames from the signal context (backtrace() from the handler stops at _sigtramp under Rosetta)
+static void context_frames(void *ucv) {
+#if defined(__x86_64__)
+  ucontext_t *uc = ucv; char line[512]; Dl_info i;
+  uintptr_t pc = uc->uc_mcontext->__ss.__rip, *fp = (uintptr_t *)uc->uc_mcontext->__ss.__rbp;
+  if (!pc && uc->uc_mcontext->__ss.__rsp) {   // a call through a null pointer: the caller is at the top of the stack
+    say("[test]   #- 0x0 (a call to address 0)\n");
+    pc = *(uintptr_t *)uc->uc_mcontext->__ss.__rsp;
+  }
+  for (int n = 0; n < 32 && pc; n++) {
+    int k = dladdr((void *)pc, &i);
+    snprintf(line, sizeof line, "[test]   #%d %#lx %s %s + %#lx\n", n, (unsigned long)pc, k && i.dli_fname ? i.dli_fname : "?",
+             k && i.dli_sname ? i.dli_sname : "?", k ? (unsigned long)(pc - (uintptr_t)(i.dli_saddr ? i.dli_saddr : i.dli_fbase)) : 0UL);
+    say(line);
+    if (!fp || ((uintptr_t)fp & 7)) break;
+    pc = fp[1]; fp = (uintptr_t *)fp[0];
+  }
+#else
+  (void)ucv;
+#endif
+}
+static void on_fatal_ctx(int sig, siginfo_t *si, void *uc) {
   char line[256];
-  snprintf(line, sizeof line, "[test] CRASH signal %d (%s)%s\n", sig, strsignal(sig), gTeardown ? " during teardown" : ""); say(line);
-  void *a[64]; int k = backtrace(a, 64); backtrace_symbols_fd(a, k, 2);
+  snprintf(line, sizeof line, "[test] CRASH signal %d (%s)%s at %p\n", sig, strsignal(sig), gTeardown ? " during teardown" : "",
+           si ? si->si_addr : NULL); say(line);
+  context_frames(uc);
   if (gTeardown) snprintf(line, sizeof line, "TEARDOWN kernel=%s status=CRASH signal=%d\n", gKernel, sig);
   else snprintf(line, sizeof line, "RESULT kernel=%s status=CRASH signal=%d\n", gKernel, sig);
   write(1, line, strlen(line));
@@ -165,7 +193,7 @@ int main(int argc, char **argv) {
   gKernel = argv[1];
   static char altstack[1 << 16]; stack_t ss = {.ss_sp = altstack, .ss_size = sizeof altstack};
   sigaltstack(&ss, NULL);
-  struct sigaction sa = {.sa_handler = on_fatal, .sa_flags = SA_ONSTACK | SA_RESETHAND};
+  struct sigaction sa = {.sa_sigaction = on_fatal_ctx, .sa_flags = SA_ONSTACK | SA_RESETHAND | SA_SIGINFO};
   static const int sigs[] = {SIGSEGV, SIGBUS, SIGILL, SIGABRT, SIGFPE, SIGTRAP, SIGSYS};
   for (int k = 0; k < 7; k++) sigaction(sigs[k], &sa, NULL);
   signal(SIGALRM, on_alarm);
@@ -824,6 +852,70 @@ static int run_fnptr(id<MTLDevice> dev, NSString *how, char **argv) {
   return result("PASS", check);
 }
 
+// async: every compile distinct (no cache answers one for another), all in flight together; each completion handler
+// must be called once. Counts what compiled, and the pipelines' threadExecutionWidth.
+static int run_async(id<MTLDevice> dev, NSString *how, char **argv) {
+  enum { NA = 8, NT = 8 };
+  dispatch_group_t g = dispatch_group_create();
+  __block int libs = 0, computes = 0, renders = 0, threads = 0, calls = 0, width = 0;
+  NSLock *m = [NSLock new];
+  uint64_t t0 = clock_gettime_nsec_np(CLOCK_UPTIME_RAW);
+  for (int i = 0; i < NA; i++) {
+    NSString *src = [NSString stringWithFormat:@"#include <metal_stdlib>\nusing namespace metal;\n"
+                     "kernel void async%d(device float *a [[buffer(0)]], uint i [[thread_position_in_grid]]) "
+                     "{ a[i] = a[i] * %d.0f + %d.0f; }\n", i, i + 2, i];
+    dispatch_group_enter(g);
+    [dev newLibraryWithSource:src options:nil completionHandler:^(id<MTLLibrary> lib, NSError *e) {
+      [m lock]; calls++; if (lib) libs++; [m unlock];
+      if (e && !lib) fprintf(stderr, "[test] async library %d error=%s\n", i, e.localizedDescription.UTF8String);
+      id<MTLFunction> f = [lib newFunctionWithName:[NSString stringWithFormat:@"async%d", i]];
+      if (!f) { dispatch_group_leave(g); return; }
+      // not from inside the handler: with the in-process compiler (MTL_MONOLITHIC_COMPILER) 27's Metal calls it on
+      // its compile queue, and a compile started there dispatch_syncs onto that queue (libdispatch traps, SIGILL)
+      dispatch_async(dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^{
+        [dev newComputePipelineStateWithFunction:f completionHandler:^(id<MTLComputePipelineState> p, NSError *e2) {
+          [m lock]; calls++; if (p) { computes++; width = (int)p.threadExecutionWidth; } [m unlock];
+          if (!p) fprintf(stderr, "[test] async pipeline %d error=%s\n", i, e2.localizedDescription.UTF8String);
+          dispatch_group_leave(g);
+        }];
+      });
+    }];
+  }
+  NSError *e = nil;
+  id<MTLLibrary> rl = [dev newLibraryWithURL:[NSURL fileURLWithPath:@(argv[2])] error:&e];
+  for (int k = 0; rl && k < 2; k++) {
+    MTLRenderPipelineDescriptor *d = [MTLRenderPipelineDescriptor new];
+    d.vertexFunction = [rl newFunctionWithName:@"tri_vertex"];
+    d.fragmentFunction = [rl newFunctionWithName:k ? @"tex_fragment" : @"solid_fragment"];
+    d.colorAttachments[0].pixelFormat = MTLPixelFormatRGBA8Unorm;
+    dispatch_group_enter(g);
+    [dev newRenderPipelineStateWithDescriptor:d completionHandler:^(id<MTLRenderPipelineState> p, NSError *e2) {
+      [m lock]; calls++; if (p) renders++; [m unlock];
+      if (!p) fprintf(stderr, "[test] async render %d error=%s\n", k, e2.localizedDescription.UTF8String);
+      dispatch_group_leave(g);
+    }];
+  }
+  dispatch_apply(NT, dispatch_get_global_queue(QOS_CLASS_DEFAULT, 0), ^(size_t i) {
+    NSError *e3 = nil;
+    NSString *src = [NSString stringWithFormat:@"#include <metal_stdlib>\nusing namespace metal;\n"
+                     "kernel void sync%zu(device float *a [[buffer(0)]], uint i [[thread_position_in_grid]]) "
+                     "{ a[i] = a[i] - %zu.0f; }\n", i, i + 1];
+    id<MTLLibrary> lib = [dev newLibraryWithSource:src options:nil error:&e3];
+    id<MTLFunction> f = [lib newFunctionWithName:[NSString stringWithFormat:@"sync%zu", i]];
+    id<MTLComputePipelineState> p = f ? [dev newComputePipelineStateWithFunction:f error:&e3] : nil;
+    if (!p) fprintf(stderr, "[test] thread %zu error=%s\n", i, e3 ? e3.localizedDescription.UTF8String : "-");
+    [m lock]; if (p) threads++; [m unlock];
+  });
+  long late = dispatch_group_wait(g, dispatch_time(DISPATCH_TIME_NOW, 100 * NSEC_PER_SEC));
+  double ms = (clock_gettime_nsec_np(CLOCK_UPTIME_RAW) - t0) / 1e6;
+  usleep(200000);   // a second completion would show in calls
+  NSString *props = [NSString stringWithFormat:@"device=\"%@\" via=%@ libraries=%d/%d compute=%d/%d render=%d/2 "
+                     "threads=%d/%d handlers=%d/%d threadExecutionWidth=%d ms=%.0f", dev.name, how, libs, NA, computes,
+                     NA, renders, threads, NT, calls, 2 * NA + 2, width, ms];
+  int ok = !late && libs == NA && computes == NA && renders == 2 && threads == NT && calls == 2 * NA + 2;
+  return result(late ? "TIMEOUT" : ok ? "COMPILE-OK" : "FAIL", props);
+}
+
 static int run(char **argv) {
   // HAO_EXPECT=adapter|control: refuse to report a result from the wrong Metal (e.g. DYLD_* stripped on the way)
   const char *expect = getenv("HAO_EXPECT");
@@ -856,6 +948,7 @@ static int run(char **argv) {
   if (!strcmp(argv[1], "device-info")) return run_device_info(dev, how);
   if (!strcmp(argv[1], "dynamic-library")) return run_dynamic_library(dev, how);
   if (!strcmp(argv[1], "fnptr")) return run_fnptr(dev, how, argv);
+  if (!strcmp(argv[1], "async")) return run_async(dev, how, argv);
   int fc = !strcmp(argv[1], "fc-compute"), linked = !strcmp(argv[1], "linked");
 
   NSError *e = nil;

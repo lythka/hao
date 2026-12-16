@@ -1,7 +1,7 @@
 {
  "format": 1,
  "pack": "gpu-skl-metal27",
- "summary": "Intel Skylake (HD/Iris 5xx) on macOS 27's own x86_64 Metal: OCLP's 12.5 driver stack behind hao's shim, compiling with 27's own MTLCompiler and the 12.5 IGC plugin (the stand-in's native route), OCLP's impostor replaced by an IOKit re-export.",
+ "summary": "Intel Skylake (HD/Iris 5xx) on macOS 27's own x86_64 Metal: OCLP's 12.5 driver stack behind hao's shim, compiling with the System's own MTLCompiler (left as Apple ships it) and the 12.5 IGC plugin, OCLP's impostor replaced by an IOKit re-export. Option standin: hao's compiler stand-in at Versions/3202x with 27's own MTLCompiler beside it (the native route), as before.",
  "installer": {
   "id": "gpu-skl-metal27",
   "category": "hardware",
@@ -37,7 +37,7 @@
   },
   "native": {
    "local": "--input native=DIR",
-   "what": "metal/adapter native.py build OUT: 27's own MTLCompiler cut to Versions/3202x/Libraries/MTLCompilerOS.dylib, the 12.5 drivers' IOKit re-export impostors",
+   "what": "metal/adapter native.py build OUT: the 12.5 drivers' IOKit re-export impostors; with --with standin also 27's own MTLCompiler cut to Versions/3202x/Libraries/MTLCompilerOS.dylib",
    "cache_uuid": {
     "26B131": "262fa161f25b34f2b18bc7ed4369d620",
     "26C62": "2faf0e8b21093e8da587e0885e369d8f"
@@ -110,22 +110,26 @@
   {
    "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
    "from": "metal27:root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/MTLCompiler",
-   "verify": "build-record"
+   "verify": "build-record",
+   "option": "standin"
   },
   {
    "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler",
    "from": "metal27:root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/MTLCompiler",
-   "verify": "build-record"
+   "verify": "build-record",
+   "option": "standin"
   },
   {
    "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Libraries/MTLCompilerOS.dylib",
    "from": "native:root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Libraries/MTLCompilerOS.dylib",
-   "verify": "build-record"
+   "verify": "build-record",
+   "option": "standin"
   },
   {
    "to": "System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/Libraries/MTLCompilerOS.dylib",
    "from": "native:root/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32024/Libraries/MTLCompilerOS.dylib",
-   "verify": "build-record"
+   "verify": "build-record",
+   "option": "standin"
   }
  ]
 }

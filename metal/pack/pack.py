@@ -239,6 +239,182 @@ def check_repairs(spec, roots, build, system):
                 raise Refused(f'{name}: {rel} is not the library the repair was made from')
 
 
+# ---- provenance -----------------------------------------------------------------------------------------------------
+REPO = Path(__file__).resolve().parents[2]
+
+
+def record_digests(rec, recdir, root):
+    """{relative path: sha256} a build record names for its outputs: `outputs`, `files`, `output`/`output_sha256`, and
+    a SHA256SUMS beside the record or in the input's root."""
+    out = {}
+    for key in ('outputs', 'files'):
+        if isinstance(rec.get(key), dict):
+            out.update({k.lstrip('./'): v for k, v in rec[key].items() if isinstance(v, str)})
+    if isinstance(rec.get('output'), str) and isinstance(rec.get('output_sha256'), str):
+        out[rec['output']] = rec['output_sha256']
+    for sums in {recdir / 'SHA256SUMS', root / 'SHA256SUMS'}:
+        if sums.is_file():
+            for line in sums.read_text().splitlines():
+                parts = line.split(None, 1)
+                if len(parts) == 2:
+                    out.setdefault(parts[1].strip().lstrip('*').lstrip('./'), parts[0])
+    return out
+
+
+def record_sources(rec):
+    """[(path as recorded, sha256)] of the source files a build record names: `sources`, `inputs` (a map, or a list of
+    {path, sha256}), `source_sha256` (a map), `source`/`source_sha256`."""
+    out = []
+    for key in ('sources', 'inputs', 'source_sha256'):
+        v = rec.get(key)
+        if isinstance(v, dict):
+            out += [(k, d) for k, d in v.items() if isinstance(d, str) and re.fullmatch(r'[0-9a-f]{64}', d)]
+        elif isinstance(v, list):
+            out += [(x['path'], x['sha256']) for x in v if isinstance(x, dict) and 'path' in x and 'sha256' in x]
+    if isinstance(rec.get('source'), str) and isinstance(rec.get('source_sha256'), str):
+        out.append((rec['source'], rec['source_sha256']))
+    return out
+
+
+def declared_sources(paths):
+    """The checkout's files under PATHS (repo-relative), sorted; no caches."""
+    files = []
+    for rel in paths:
+        p = REPO / rel
+        if p.is_file():
+            files.append(rel)
+        elif p.is_dir():
+            files += [str(f.relative_to(REPO)) for f in sorted(p.rglob('*'))
+                      if f.is_file() and '__pycache__' not in f.parts and f.name != '.DS_Store']
+        else:
+            files.append(rel)   # declared but absent: reported as such
+    return sorted(set(files))
+
+
+def repo_path(recorded, declared):
+    """The checkout path a recorded source path names: `metal/...` as it is; an absolute path through its `/metal/`
+    folder (another worktree of this repository); a bare file name by the declared source of that name. None: outside
+    the repository (an input file, an older layout)."""
+    if recorded.startswith('metal/'):
+        return recorded
+    if '/' not in recorded:
+        hits = [d for d in declared if Path(d).name == recorded]
+        return hits[0] if len(hits) == 1 else None
+    for m in re.finditer(r'/metal/', recorded):
+        cand = 'metal/' + recorded[m.end():]
+        if (REPO / cand).exists() or any(cand == d or cand.startswith(d.rstrip('/') + '/') for d in declared):
+            return cand
+    return None
+
+
+def git_unchanged(commit, files):
+    """The files of FILES that differ between COMMIT and the checkout (None: no git, or COMMIT unknown)."""
+    if not files:
+        return []
+    try:
+        r = subprocess.run(['git', '-C', str(REPO), 'diff', '--name-only', commit, '--', *files], capture_output=True, text=True)
+        u = subprocess.run(['git', '-C', str(REPO), 'ls-files', '--others', '--exclude-standard', '--', *files],
+                           capture_output=True, text=True)
+    except OSError:
+        return None
+    if r.returncode or u.returncode:
+        return None
+    return sorted(set(r.stdout.split()) | set(u.stdout.split()))
+
+
+def check_provenance(spec, roots, build, takes):
+    """Every input the pack takes a built file from carries a build record (`built.record`, relative to the input's
+    root): each file taken is in the record with the same sha256 (contents), and each declared source (`built.sources`,
+    files and folders of this checkout) is the record's: by its recorded sha256, else unchanged since the record's
+    `commit` (git; the record not dirty). A mismatch refuses the pack unless the input says why it is a deliberate
+    reuse (`reuse`); OCLP's and other third-party payloads (`third_party`) are pinned by sha256 alone, and an input
+    checked elsewhere names its check (`verified_by`). With `"provenance": "required"` every input must be one of
+    these. Returns the manifest's provenance record."""
+    out = {}
+    for name, inp in spec['inputs'].items():
+        if name not in roots:
+            continue
+        if inp.get('third_party'):
+            out[name] = dict(status='third-party')
+            continue
+        if 'verified_by' in inp:
+            out[name] = dict(status='verified-by', check=inp['verified_by'])
+            continue
+        built = inp.get('built')
+        if not built:
+            if spec.get('provenance') == 'required':
+                raise Refused(f'input {name}: no build record declared (built), and not third_party or verified_by')
+            continue
+        root = roots[name]
+        recfile = (root / built.get('record', 'build.json')).resolve()
+        problems, verified = [], 0
+        rec = json.loads(recfile.read_text()) if recfile.is_file() else None
+        if rec is None:
+            problems.append(f'no build record {built.get("record", "build.json")}')
+            rec = {}
+        digests = record_digests(rec, recfile.parent, root)
+        prefix, strip = built.get('prefix', ''), built.get('strip', '')
+        for rel in takes.get(name, []):
+            f = root / rel
+            got = sha(f) if f.is_file() else None
+            key = rel[len(strip):] if strip and rel.startswith(strip) else rel
+            want = next((digests[k] for k in (prefix + key, key, Path(rel).name) if k in digests), None)
+            if want is None:
+                problems.append(f'{rel}: not in its build record')
+            elif got != want:
+                problems.append(f'{rel}: sha256 {str(got)[:16]}, its build record says {want[:16]}')
+        declared = declared_sources(built.get('sources', []))
+        recorded = {}
+        for path, digest in record_sources(rec):
+            rp = repo_path(path, declared)
+            if rp:
+                recorded[rp] = digest
+        by_commit = []
+        for rel in declared:
+            if rel in recorded:
+                here = sha(REPO / rel) if (REPO / rel).is_file() else None
+                if here != recorded[rel]:
+                    problems.append(f'source {rel}: {"absent" if here is None else "changed"} since the build')
+                else:
+                    verified += 1
+            else:
+                by_commit.append(rel)
+        if by_commit:
+            commit = rec.get('commit')
+            changed = git_unchanged(commit, by_commit) if commit and not rec.get('dirty') else None
+            if changed is None:
+                problems.append(f'{len(by_commit)} declared source(s) not in the record and no clean commit to compare '
+                                f'(first: {by_commit[0]})')
+            else:
+                problems += [f'source {c}: changed since {commit[:12]}' for c in changed]
+                verified += len(by_commit) - len(changed)
+        if not declared:
+            problems.append('no sources declared')
+        entry = dict(record=str(recfile.relative_to(root)) if recfile.is_relative_to(root) else built.get('record'),
+                     commit=rec.get('commit'), files=len(takes.get(name, [])), sources=len(declared),
+                     sources_verified=verified)
+        if problems and not inp.get('reuse'):
+            raise Refused(f'input {name} does not match its build record and source: ' + '; '.join(problems[:4]) +
+                          (f' (+{len(problems) - 4} more)' if len(problems) > 4 else '') +
+                          ' (rebuild it, or label it a deliberate reuse with "reuse": WHY)')
+        out[name] = dict(entry, status='reused' if problems else 'verified',
+                         **({'reuse': inp['reuse'], 'differs': problems} if problems else {}))
+    return out
+
+
+def takes_from(spec, build, options):
+    """{input: [relative path]} of the files SPEC's entries take from each input for BUILD (not trees)."""
+    takes = {}
+    for entry in spec['files']:
+        if 'from' not in entry or 'tree' in entry or ('builds' in entry and build not in entry['builds']):
+            continue
+        if 'option' in entry and entry['option'] not in options:
+            continue
+        name, _, rel = entry['from'].partition(':')
+        takes.setdefault(name, []).append(rel)
+    return takes
+
+
 def source_path(roots, ref):
     name, _, rel = ref.partition(':')
     if name not in roots:
@@ -273,9 +449,13 @@ def build(args):
             raise Refused(f'--system is {sb}, not {bld}')
     if bld not in spec['builds']:
         raise Refused(f'{spec["pack"]} has no pins for {bld} (builds: {", ".join(spec["builds"])})')
+    unknown = set(args.with_ or []) - {e['option'] for e in spec['files'] if 'option' in e}
+    if unknown:
+        raise Refused(f'{spec["pack"]} has no option {", ".join(sorted(unknown))}')
     roots, omitted = resolve_inputs(spec, args, bld)
     check_metal27(spec, roots, bld)
     check_repairs(spec, roots, bld, args.system)
+    provenance = check_provenance(spec, roots, bld, takes_from(spec, bld, args.with_ or []))
     out = Path(args.out)
     if out.exists():
         raise Refused(f'{out} exists')
@@ -348,6 +528,7 @@ def build(args):
         manifest = dict(format=1, pack=spec['pack'], build=bld, spec=Path(args.spec).name,
                         spec_sha256=sha(args.spec), options=sorted(args.with_ or []),
                         inputs={n: str(r) for n, r in sorted(roots.items())}, omitted=omitted, edits=edits,
+                        **({'provenance': provenance} if provenance else {}),
                         seeds=seeds, **({'runtime': runtime} if runtime else {}), files=files)
         out.mkdir(parents=True)
         os.replace(tree, out / spec['pack'])

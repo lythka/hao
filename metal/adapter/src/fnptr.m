@@ -11,9 +11,10 @@
 //     shared buffer of the device, of a subclass of the driver's own buffer class that adds the table's methods, so
 //     the driver binds, tracks and frees it as the buffer it is; setFunction:atIndex: writes the handle's index;
 //   - the encoders' set*VisibleFunctionTable(s) bind such a table as the buffer at that index;
-//   - the device answers supportsFunctionPointers and supportsFunctionPointersFromRender YES when its compiler is
-//     OCLP's 3802 (llvmVersion 3802: the stand-in serves it, and lowers every stage's function pointers), else the
-//     driver's own answer.
+//   - the device answers supportsFunctionPointers YES when its compiler is OCLP's 3802 (llvmVersion 3802: the stand-in
+//     serves it, and lowers every stage's function pointers), else the driver's own answer;
+//     supportsFunctionPointersFromRender stays the driver's own (HD 4000: NO; below).
+//   - a table that cannot be made is nil, never an ordinary buffer.
 // A pipeline without the trailer (another compiler: OCLP's 12.5 drivers on 27's own compiler, src/native.c) and any
 // object that is not such a table keep what answered before: the driver's own methods or selectors.m's answers.
 // Attached as gated classes (selectors.m kGated). HAO_METAL27_FNPTR=0: none of this (the earlier answers).
@@ -156,19 +157,27 @@ static Class fn_table_class(Class bc) {
   pthread_mutex_unlock(&lock);
   return c;
 }
+// A table, or nil (the API's failure answer) when no table can be made: no device, a size past 2^24 entries, no buffer,
+// a buffer whose contents cannot be written, no table class. Never a buffer that is not a table: the encoders bind
+// only tables as tables, and setFunction: on a plain buffer would be an unknown selector.
 static id fn_table(id pipeline, id descriptor) {
   SEL fc = sel_registerName("functionCount");
   unsigned long n = fn_answers(descriptor, fc) ? ((unsigned long (*)(id, SEL))objc_msgSend)(descriptor, fc) : 0;
   id dev = fn_msg(pipeline, "device");
   SEL nb = sel_registerName("newBufferWithLength:options:");
   if (!dev || !fn_answers(dev, nb) || n > (1u << 24)) return nil;
-  id b = ((id (*)(id, SEL, unsigned long, unsigned long))objc_msgSend)(dev, nb, 4 * (1 + (n ? n : 1)), 0);  // shared
+  unsigned long bytes = 4 * (1 + (n ? n : 1));
+  id b = ((id (*)(id, SEL, unsigned long, unsigned long))objc_msgSend)(dev, nb, bytes, 0);  // shared
+  SEL len = sel_registerName("length");
   uint32_t *w = b ? fn_table_words(b) : NULL;
-  if (!w) return b;
-  memset(w, 0, 4 * (1 + (n ? n : 1)));
+  Class c = w ? fn_table_class(object_getClass(b)) : Nil;
+  if (!c || (fn_answers(b, len) && ((unsigned long (*)(id, SEL))objc_msgSend)(b, len) < bytes)) {
+    if (b) ((void (*)(id, SEL))objc_msgSend)(b, sel_registerName("release"));
+    return nil;
+  }
+  memset(w, 0, bytes);
   w[0] = (uint32_t)n;
-  Class c = fn_table_class(object_getClass(b));
-  if (c) object_setClass(b, c);
+  object_setClass(b, c);
   return b;
 }
 
@@ -300,6 +309,10 @@ static BOOL fn_lowered_device(id dev) {
 }
 __attribute__((objc_root_class)) @interface HaoMetal27FnDevice @end
 @implementation HaoMetal27FnDevice
+// Compute: YES where the stand-in lowers (kernel-argument tables, handles, linked functions: tests/test_fnptr.py runs
+// the lowered kernels on a GPU, the host replay compiles them through 31001 and 3802). Render keeps the driver's own
+// answer (HD 4000: NO): the stand-in lowers a fragment stage too, but no lowered render stage has been run anywhere and
+// no vertex stage has been lowered in a test, so render function pointers are not claimed. Tables inside argument
+// buffers are not lowered (the stand-in reads table arguments only) nor encoded (argbuf), for either.
 - (BOOL)supportsFunctionPointers { return fn_lowered_device(self) || FN_PREV(BOOL (*)(id, SEL)); }
-- (BOOL)supportsFunctionPointersFromRender { return fn_lowered_device(self) || FN_PREV(BOOL (*)(id, SEL)); }
 @end

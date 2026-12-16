@@ -4,8 +4,9 @@
 // so respondsToSelector: says YES and the call ends the process) or answer nothing; MetalOld's equivalents are in
 // src/shims/metalold-selectors, whose rules this file follows (README "Selectors").
 //
-// When: the first time 27's -[MTLIOAccelDevice initWithAcceleratorPort:] runs for a device class from another image
-// (the driver's -initWithAcceleratorPort: calls it through super), every class of that image is attached, before
+// When: the first time 27's -[MTLIOAccelDevice initWithAcceleratorPort:] runs for a device class of a managed driver
+// image (shim.c hao_device_admission) that is admitted (the driver's -initWithAcceleratorPort: calls it through
+// super), every class of that image is attached, before
 // any queue, buffer or encoder of the device exists. dyld tells add-image callbacks about an image before the
 // Objective-C runtime has its classes, and the runtime's own load-image callback holds its lock, so neither can add
 // methods.
@@ -72,7 +73,8 @@ static os_log_t sel_log(void) {
 static void (*gSay)(const char *, ...);
 
 // A call this device cannot honour as asked: once per selector and process, to the unified log.
-enum { R_VSTRIDE, R_CSTRIDE, R_DEPTHBOUNDS, R_ICB, R_COUNTERS, R_MESH, R_FUNCTIONS, R_TENSOR, R_ATTACHMAP, R_COUNT };
+enum { R_VSTRIDE, R_CSTRIDE, R_DEPTHBOUNDS, R_ICB, R_COUNTERS, R_MESH, R_FUNCTIONS, R_TENSOR, R_ATTACHMAP, R_RESIDENCY,
+       R_BARRIER, R_COUNT };
 static void report(int which, SEL sel, const char *what) {
   static int done[R_COUNT];
   if (__atomic_exchange_n(&done[which], 1, __ATOMIC_RELAXED)) return;
@@ -165,20 +167,28 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelDevice @end
 }
 @end
 
-// ---- command queue (_MTLCommandQueue): the device never hands out a residency set, so there is nothing to add -------
+// ---- residency sets. The device makes none (newResidencySetWithDescriptor:error: nil and an error), so the only set
+// these can be handed is nil, or one of another device, which Metal does not allow on this one: nothing to make
+// resident (the driver makes a command buffer's resources resident from the resources it is told of: useResource(s),
+// bound resources). A set that is not nil is reported once.
+#define RESIDENCY_SET(x) do { if (x) report(R_RESIDENCY, _cmd, "a residency set this device did not make: ignored"); } while (0)
+static BOOL any_set(const id *sets, unsigned long count) {
+  for (unsigned long i = 0; sets && i < count; i++) if (sets[i]) return YES;
+  return NO;
+}
 __attribute__((objc_root_class)) @interface HaoMetal27SelCommandQueue @end
 @implementation HaoMetal27SelCommandQueue
-- (void)addResidencySet:(id)set { (void)set; }
-- (void)addResidencySets:(const id *)sets count:(unsigned long)count { (void)sets; (void)count; }
-- (void)removeResidencySet:(id)set { (void)set; }
-- (void)removeResidencySets:(const id *)sets count:(unsigned long)count { (void)sets; (void)count; }
+- (void)addResidencySet:(id)set { RESIDENCY_SET(set); }
+- (void)addResidencySets:(const id *)sets count:(unsigned long)count { RESIDENCY_SET(any_set(sets, count)); }
+- (void)removeResidencySet:(id)set { RESIDENCY_SET(set); }
+- (void)removeResidencySets:(const id *)sets count:(unsigned long)count { RESIDENCY_SET(any_set(sets, count)); }
 @end
 
 // ---- command buffer (_MTLCommandBuffer) ----------------------------------------------------------------------------
 __attribute__((objc_root_class)) @interface HaoMetal27SelCommandBuffer @end
 @implementation HaoMetal27SelCommandBuffer
-- (void)useResidencySet:(id)set { (void)set; }
-- (void)useResidencySets:(const id *)sets count:(unsigned long)count { (void)sets; (void)count; }
+- (void)useResidencySet:(id)set { RESIDENCY_SET(set); }
+- (void)useResidencySets:(const id *)sets count:(unsigned long)count { RESIDENCY_SET(any_set(sets, count)); }
 // SPI: a commit with a presentation deadline (mach time) for the scheduler. The driver has no deadline scheduling.
 - (void)commitWithDeadline:(uint64_t)deadline { (void)deadline; if (answers(self, @selector(commit))) [FWD(self) commit]; }
 // SPI: resource group dashboards (27's base is an abstract stub). The device makes no resource groups
@@ -194,14 +204,19 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelCommandBuffer @end
 @end
 
 // ---- every encoder (_MTLCommandEncoder: render, compute, blit) ------------------------------------------------------
-// barrierAfterQueueStages:beforeStages: orders this encoder's work after earlier encoders' work. The driver runs a
-// queue's encoders one after another and tracks hazards on tracked resources itself; 27's own memory barrier on this
-// device class (-[MTLIOAccelComputeCommandEncoder memoryBarrierWithScope:]) only posts a notification. A no-op.
+// barrierAfterQueueStages:beforeStages: orders this pass after earlier passes of the queue. What holds without it on
+// this device: Metal's own hazard tracking for tracked resources (the default; 27's MTLIOAccel classes hand the
+// driver each command buffer's resources), which orders dependent passes whatever the caller asks. Nothing here can
+// add ordering the driver does not give: 27's own barrier on this device class (-[MTLIOAccelComputeCommandEncoder
+// memoryBarrierWithScope:]) only posts a notification, and the 11.7.10 driver's own barriers act inside one render
+// pass. Untracked resources across passes rely on the driver's pass boundaries alone: not proven (a laptop proof,
+// metal/adapter README "Ordering"). A no-op, reported once so a trace shows who asks.
+#define BARRIER() report(R_BARRIER, _cmd, "queue barrier: ordering left to Metal's hazard tracking and the driver's pass boundaries")
 __attribute__((objc_root_class)) @interface HaoMetal27SelCommandEncoder @end
 @implementation HaoMetal27SelCommandEncoder
-- (void)useResidencySet:(id)set { (void)set; }
-- (void)useResidencySets:(const id *)sets count:(unsigned long)count { (void)sets; (void)count; }
-- (void)barrierAfterQueueStages:(unsigned long)after beforeStages:(unsigned long)before { (void)after; (void)before; }
+- (void)useResidencySet:(id)set { RESIDENCY_SET(set); }
+- (void)useResidencySets:(const id *)sets count:(unsigned long)count { RESIDENCY_SET(any_set(sets, count)); }
+- (void)barrierAfterQueueStages:(unsigned long)after beforeStages:(unsigned long)before { (void)after; (void)before; BARRIER(); }
 // SPI: ends the current pass's command stream at this point on a tile-based GPU. Nothing to split here.
 - (void)insertSplit {}
 // Counter sampling: the device has no counter sets (counterSets is nil), so no sample buffer of it exists.
@@ -213,7 +228,7 @@ __attribute__((objc_root_class)) @interface HaoMetal27SelCommandEncoder @end
 // _MTLParallelRenderCommandEncoder is not a _MTLCommandEncoder and answers nothing for it
 __attribute__((objc_root_class)) @interface HaoMetal27SelParallelEncoder @end
 @implementation HaoMetal27SelParallelEncoder
-- (void)barrierAfterQueueStages:(unsigned long)after beforeStages:(unsigned long)before { (void)after; (void)before; }
+- (void)barrierAfterQueueStages:(unsigned long)after beforeStages:(unsigned long)before { (void)after; (void)before; BARRIER(); }
 - (void)insertSplit {}
 @end
 
@@ -715,53 +730,89 @@ __attribute__((visibility("default"))) unsigned hao_selectors_attach_image(const
   return total;
 }
 
-int hao_driver_abi_ok(const char *path);   // shim.c: 0 refuses a driver image this Metal lacks something for
+int hao_device_admission(const char *path);   // shim.c: 1 admitted, 0 refused (logged once), -1 not managed
 
-static void attach_once(Class cls) {
+// Each driver image's verdict, made at its first device and kept: admitted (its classes get the selectors once),
+// refused (every device of it fails), or not managed (left alone).
+static struct { const char *img; int verdict; } gSeen[16];
+static int gNSeen;
+static int gAttach;                  // selectors are added to admitted images (HAO_METAL27_SELECTORS)
+static int admit_once(Class cls) {
   const char *img = cls ? class_getImageName(cls) : NULL;
   Dl_info i;
-  if (!img || !gStub || (dladdr(gStub, &i) && i.dli_fname && !strcmp(i.dli_fname, img))) return;   // 27's own class
-  static const char *done[8];
-  static int ndone;
+  if (!img || !gStub || (dladdr(gStub, &i) && i.dli_fname && !strcmp(i.dli_fname, img))) return -1;   // 27's own class
   pthread_mutex_lock(&gLock);
-  int seen = 0;
-  for (int k = 0; k < ndone; k++) seen |= !strcmp(done[k], img);
-  if (!seen) {
-    if (ndone < (int)(sizeof done / sizeof *done)) done[ndone++] = strdup(img);
-    if (hao_driver_abi_ok(img)) hao_selectors_attach_image(img, gStub);
+  int k = 0;
+  while (k < gNSeen && strcmp(gSeen[k].img, img)) k++;
+  int v;
+  if (k < gNSeen) v = gSeen[k].verdict;
+  else {
+    v = hao_device_admission(img);
+    if (v == 1 && gAttach) hao_selectors_attach_image(img, gStub);
+    if (gNSeen < (int)(sizeof gSeen / sizeof *gSeen)) { gSeen[gNSeen].img = strdup(img); gSeen[gNSeen].verdict = v; gNSeen++; }
+    else if (v == 1) v = 0;          // no room to remember an attach: refuse rather than attach twice (17+ driver images)
   }
   pthread_mutex_unlock(&gLock);
+  return v;
 }
 
 typedef id (*InitIMP)(id, SEL, uint64_t);
 static InitIMP gOrigInit;
+// A refused device: what 27's own initializer does when the accelerator cannot be opened (its IOAccel device ref is
+// NULL): -[_MTLDevice init] has run, then the object is released and nil returned. The driver's initializer sees nil
+// from super and returns nil (11.7.10's -[MTLIGAccelDevice initWithAcceleratorPort:] tests it), so the caller gets no
+// device and the alloc'd object is released exactly once, by its own class's dealloc.
+static id refuse_device(id self) {
+  Class base = objc_getClass("MTLIOAccelDevice");
+  struct objc_super sup = {self, base ? class_getSuperclass(base) : Nil};
+  id s = sup.super_class ? ((id (*)(struct objc_super *, SEL))objc_msgSendSuper)(&sup, sel_registerName("init")) : self;
+  if (s) ((void (*)(id, SEL))objc_msgSend)(s, sel_registerName("release"));
+  return nil;
+}
 static id device_init(id self, SEL cmd, uint64_t port) {
-  if (self) attach_once(object_getClass(self));
+  if (self && admit_once(object_getClass(self)) == 0) return refuse_device(self);
   return gOrigInit(self, cmd, port);
 }
 
-// Called by the shim's constructor once Metal27 is recognised (STUB: its mach header). Returns 1 when the device-init
-// hook is in place. Exported for the host test (STUB: the host's Metal).
-__attribute__((visibility("default"))) int hao_selectors_install(const void *stub, void (*say)(const char *, ...)) {
-  const char *off = getenv("HAO_METAL27_SELECTORS");
-  gSay = say;
-  if (off && !strcmp(off, "0")) {
-    if (say) say("[shim] selectors: off (HAO_METAL27_SELECTORS=0)\n");
-    return 0;
-  }
+static int hook_device_init(const void *metal, void (*say)(const char *, ...)) {
+  pthread_mutex_lock(&gLock);
+  int done = gOrigInit != NULL;
+  pthread_mutex_unlock(&gLock);
+  if (done) return 1;
   Class dev = objc_getClass("MTLIOAccelDevice");
   Method m = dev ? class_getInstanceMethod(dev, sel_registerName("initWithAcceleratorPort:")) : NULL;
-  if (!m || !in_image((const void *)method_getImplementation(m), stub)) {
-    os_log_error(sel_log(), "no -[MTLIOAccelDevice initWithAcceleratorPort:] in 27's Metal: selectors not added");
+  if (!m || !metal || !in_image((const void *)method_getImplementation(m), metal)) {
+    os_log_error(sel_log(), "no -[MTLIOAccelDevice initWithAcceleratorPort:] in this Metal: no device admission");
     if (say) say("[shim] selectors: no -[MTLIOAccelDevice initWithAcceleratorPort:] in this Metal; not installed\n");
     return 0;
   }
   pthread_mutex_lock(&gLock);
   if (!gOrigInit) {
-    gStub = stub;
+    gStub = metal;
     gOrigInit = (InitIMP)method_setImplementation(m, (IMP)device_init);
   }
   pthread_mutex_unlock(&gLock);
-  if (say) say("[shim] selectors: attach at the first device of a driver image\n");
   return 1;
+}
+
+// Called by the shim's constructor when this process's Metal is refused (installed build): only the admission hook,
+// which refuses every managed driver's devices (hao_device_admission) and leaves every other device alone.
+__attribute__((visibility("default"))) int hao_selectors_guard(const void *metal, void (*say)(const char *, ...)) {
+  gSay = say;
+  gAttach = 0;
+  return hook_device_init(metal, say);
+}
+
+// Called by the shim's constructor once Metal27 is recognised (STUB: its mach header). Returns 1 when the selectors
+// will be added at the first admitted device of a driver image. The admission hook is installed whatever
+// HAO_METAL27_SELECTORS says (that switch only leaves the selectors out). Exported for the host test (STUB: the host's
+// Metal).
+__attribute__((visibility("default"))) int hao_selectors_install(const void *stub, void (*say)(const char *, ...)) {
+  const char *off = getenv("HAO_METAL27_SELECTORS");
+  gSay = say;
+  gAttach = !(off && !strcmp(off, "0"));
+  if (!gAttach && say) say("[shim] selectors: off (HAO_METAL27_SELECTORS=0)\n");
+  if (!hook_device_init(stub, say)) return 0;
+  if (gAttach && say) say("[shim] selectors: attach at the first device of a driver image\n");
+  return gAttach;
 }

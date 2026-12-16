@@ -1,7 +1,7 @@
 // argbuf_config.h: the slot contract shared by the iCBE wrapper (shader side) and libargbuf (device side).
 // Texture handle h      -> texture slot AGB_TEX_SLOT + h (declared t-range in every rewritten shader).
 // Buffer pointer        -> ((AGB_BUF_BTI + h) << 32) | byte offset; buffer bound at slot AGB_BUF_SLOT + h, offset 0.
-// Sampler handle h      -> sampler slot AGB_SAMP_SLOT + h (one handle per distinct sampler state object).
+// Sampler handle h      -> sampler slot AGB_SAMP_SLOT + h (one handle per live sampler descriptor: argbuf.m samplerTake).
 #pragma once
 // Textures and buffers sit above Metal's per-stage API range (0..30); textures bind up to slot 127 on this driver.
 // AGB_BUF_BTI must exceed constant buffers + the shader's own textures + AGB_TEX_COUNT + its own UAVs (the binding
