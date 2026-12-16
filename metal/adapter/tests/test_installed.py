@@ -97,6 +97,16 @@ class InstalledStandin(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertIn("[standin] #0 option -std=metal4.1 -> '-std=metal3.0'", err)
 
+    def test_module_cache_stays_the_clients(self):
+        """27's Metal hands MTLCompilerService a sandbox token for the client's module cache folder; the installed
+        stand-in leaves -fmodules-cache-path as 27 sent it (its own folders are closed to the service but one)."""
+        o = b'-fmodules-cache-path="/var/folders/xx/C/com.apple.AvatarUI//com.apple.metalfe" -O2\0'
+        req = self.tmp / 'm.req13'
+        req.write_bytes(len(b'x').to_bytes(8, 'little') + len(o).to_bytes(8, 'little') + b'x' + bytes(7) + o)
+        rc, s, err = self.run_h('req13', req, env={'HAO_STANDIN_LOG': '', 'HAO_FE_MODULE_CACHE': ''})
+        self.assertEqual((rc, err), (0, ''))
+        self.assertEqual(s, req.read_bytes())
+
 
 @unittest.skipUnless(have_clang() and rosetta(), 'needs Xcode and Rosetta')
 class InstalledShimForeignMetal(unittest.TestCase):

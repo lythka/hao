@@ -10,7 +10,7 @@
 #define HAO_RC_FORMAT 2u
 // read-only, on the sealed System volume (not /System/Library/Caches: a firmlink to the Data volume)
 #define HAO_RC_SEED "/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/org.hao.metal27.replies"
-#define HAO_RC_ROOT_SUB "org.hao.metal27/"             // the writable root, under the process's DARWIN_USER_CACHE_DIR
+#define HAO_RC_ROOT_SUB "org.hao.metal27/"             // the writable root, under the process's DARWIN_USER_TEMP_DIR
 #define HAO_RC_FLAGS "/private/var/db/hao"              // switches: root-owned files named metal27-SWITCH
 
 // The request-independent part of the key, given once per process before any other call:
@@ -34,9 +34,11 @@ int hao_rc_mode(void);
 // A switch: HAO_RC_FLAGS/metal27-NAME exists (a file or folder, not a link) and belongs to root (the test build:
 // HAO_REPLY_FLAGS names the folder, owned by the caller).
 int hao_rc_flag(const char *name);
-// The writable root, with a trailing slash: DARWIN_USER_CACHE_DIR + HAO_RC_ROOT_SUB of whoever runs this (an app
-// in its container, WindowServer, a compiler service instance as its client's user); the reply cache is its
-// "replies/", the capture build writes "capture/". Test build: HAO_REPLY_ROOT. NULL: none.
+// The writable root, with a trailing slash: DARWIN_USER_TEMP_DIR + HAO_RC_ROOT_SUB of whoever runs this; the reply
+// cache is its "replies/", the capture build writes "capture/". The installed stand-in runs in 27's
+// MTLCompilerService, whose sandbox (com.apple.MTLCompilerService.sb) lets it write and read only its temporary folder
+// (DARWIN_USER_TEMP_DIR under the service's user-dir suffix, the profile's _TMPDIR), not DARWIN_USER_CACHE_DIR; one
+// such folder serves every instance of the service of one user. Test build: HAO_REPLY_ROOT. NULL: none.
 const char *hao_rc_root(void);
 // The reply for KEY (malloc'd, *len; *err malloc'd or NULL; *from 1 seed, 2 cache), or NULL: a miss, or an entry that
 // does not check.

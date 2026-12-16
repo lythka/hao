@@ -23,9 +23,9 @@
 //   hash) is ignored: the caller compiles as before. Only status-0 replies are kept.
 // Folders: (1) the seed HAO_RC_SEED, read-only (sealed System volume, readable from every sandbox that reads
 //   /System; made on the build host by replyseed.py), (2) the process's own cache hao_rc_root() + "replies"
-//   (DARWIN_USER_CACHE_DIR/org.hao.metal27/replies: WindowServer's sandbox allows it, an app's is in its container, a
-//   compiler service instance has its client user's), written atomically (temporary file named by pid and thread,
-//   rename: instances of one user share it), at most 256 MB: no new entry once full.
+//   (DARWIN_USER_TEMP_DIR/org.hao.metal27/replies: the one folder 27's compiler-service sandbox lets the service read
+//   and write), written atomically (temporary file named by pid and thread, rename: the service instances of one
+//   user share it), at most 256 MB: no new entry once full.
 // Switches (system build): root-owned files in HAO_RC_FLAGS (hao_rc_mode); no environment variable is read. The
 //   test build reads HAO_REPLY_CACHE, HAO_REPLY_SEED, HAO_REPLY_CACHE_DIR, HAO_REPLY_ROOT, HAO_REPLY_CACHE_MB,
 //   HAO_REPLY_FLAGS, and takes the stack digest from HAO_REPLY_STACK (64 hex digits: replyseed.py's digest of the
@@ -368,7 +368,7 @@ const char *hao_rc_root(void) {
   static char buf[PATH_MAX];
 #ifdef HAO_RC_SYSTEM
   char base[PATH_MAX];
-  if (!confstr(_CS_DARWIN_USER_CACHE_DIR, base, sizeof base) || !*base) return NULL;
+  if (!confstr(_CS_DARWIN_USER_TEMP_DIR, base, sizeof base) || !*base) return NULL;
   snprintf(buf, sizeof buf, "%s%s%s", base, base[strlen(base) - 1] == '/' ? "" : "/", HAO_RC_ROOT_SUB);
   return buf;
 #else
