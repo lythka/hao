@@ -1070,6 +1070,107 @@ def build(out, viewdir, metal27=None, captures=(), dumps=(), jobs=None, rt=None,
     return record
 
 
+def hits(seed_out, viewdir, captures, process='WindowServer', target=None, cache=None, other_engine=False, rt=None,
+         jobs=None, misses=True):
+    """The seed SEED_OUT (a build output) as the image's installed compiler service reads it: every request of the
+    capture folders CAPTURES that PROCESS sent (all with PROCESS None) replayed with the cache reading the seed only
+    must be answered from the seed (exact or family entry), without a compile. MISSES: then request #REP (the
+    slowest of them) must miss, and compile, after each code-generating input changes (a switch, the OS build,
+    Metal27, the stack, the plugin's target data, the plugin path), and when its entry is damaged or holds another
+    key's reply. Returns a report dict; SystemExit when any check fails."""
+    seed_out = Path(seed_out).resolve()
+    m = json.loads((seed_out / 'manifest.json').read_text())
+    work = Path(tempfile.mkdtemp(prefix='replyseed-hits-'))
+    try:
+        P = prepare(work, viewdir, None, rt or (seed_out / 'work/hostrt'), target or m['key']['os'], cache, other_engine)
+        if P['desc']['profile'] != m['key']['profile']:
+            raise SystemExit(f'the image derives the profile {P["desc"]["profile"]}, the seed was made for {m["key"]["profile"]}')
+        sd = work / 'seed'
+        sd.mkdir()
+        subprocess.run(['tar', '-xf', str(seed_out / 'metal27-replies.tar'), '-C', str(sd)], check=True)
+        seed_dir = sd / SEED_PATH
+        env = dict(P['env'], HAO_REPLY_CACHE='seed', HAO_REPLY_SEED=str(seed_dir))
+        caps = load_captures(captures)
+        groups = {}
+        for c in caps:
+            if process is None or c['process'] == process:
+                groups.setdefault(group_id(c), []).append(c)
+        reqs = work / 'requests'
+        reqs.mkdir()
+
+        def one(ident, e=env, cap=None):
+            f = cap or reqs / f'{ident}.cap'
+            if not f.exists():
+                write_cap(f, groups[ident][0])
+            r = subprocess.run([str(P['h']), 'replay', str(f), str(work / f'{ident}.reply')], env=e, capture_output=True,
+                               text=True, errors='replace', timeout=1800)
+            src = re.search(r'reply \S+ from the (seed|family)', r.stderr)
+            ms = re.search(r'\[harness\] compile ([\d.]+) ms status (-?\d+)', r.stderr)
+            compiled = bool(re.search(r'\[standin\] #\d+ BuildRequest service=', r.stderr))   # build(): a compile
+            return {'from': src[1] if src else None, 'ms': float(ms[1]) if ms else None, 'rc': r.returncode,
+                    'compiled': compiled, 'ignored': 'does not check, ignored' in r.stderr}
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs or os.cpu_count()) as ex:
+            got = dict(zip(sorted(groups), ex.map(one, sorted(groups))))
+        missed = sorted(i for i, g in got.items() if not g['from'] or g['compiled'] or g['rc'])
+        report = {'process': process, 'requests': len(groups), 'records': sum(len(g) for g in groups.values()),
+                  'served': {k: sum(1 for g in got.values() if g['from'] == k) for k in ('seed', 'family')},
+                  'missed': missed, 'max_ms': max((g['ms'] or 0) for g in got.values()) if got else 0}
+        if misses and groups:
+            t = {x['key']: x['ms'] for x in json.loads((seed_out / 'timings.json').read_text()) if x.get('ms')}
+            keyof = {e['request_group']: e['key'] for e in m['entries']}
+            rep = max(groups, key=lambda i: t.get(keyof.get(i), 0))
+            c = groups[rep][0]
+            checks = {}
+            checks['switch HAO_STANDIN_LAYOUTS=0'] = one(rep, dict(env, HAO_STANDIN_LAYOUTS='0'))
+            checks['OS build'] = one(rep, dict(env, HAO_REPLY_OS='26A1'))
+            checks['Metal27'] = one(rep, dict(env, HAO_REPLY_APPLE=env['HAO_REPLY_APPLE'] + ',metal=' + '00' * 16))
+            img = work / 'image'
+            shutil.copytree(Path(viewdir) / 'System/Library/Extensions/AppleIntelGraphicsShared.bundle',
+                            img / 'System/Library/Extensions/AppleIntelGraphicsShared.bundle', symlinks=True)
+            rf = img / 'System/Library/Extensions/AppleIntelGraphicsShared.bundle/Contents/Resources/runtime.igil64.split'
+            rf.write_bytes(rf.read_bytes() + b'\0')
+            for lbl, path in stack_table():   # the rest of the image as it is
+                src, dst = Path(viewdir) / path.lstrip('/'), img / path.lstrip('/')
+                if src.is_file() and not dst.exists():
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    os.symlink(src, dst)
+            mt = img / METAL
+            mt.parent.mkdir(parents=True, exist_ok=True)
+            os.symlink(Path(viewdir) / METAL, mt)
+            checks['stack (the IGIL runtime)'] = one(rep, dict(env, HAO_REPLY_STACK_ROOT=str(img)))
+            if c['plugin'] != 0xffffffff:
+                f = work / 'td.cap'; write_cap(f, dict(c, target_data=c['target_data'][:-1] + bytes([c['target_data'][-1] ^ 1])))
+                checks['target data (another GPU)'] = one(rep, env, f)
+                f = work / 'pp.cap'; write_cap(f, dict(c, plugin_path=c['plugin_path'].replace('HD4000', 'HD5000')))
+                checks['plugin path (another driver)'] = one(rep, env, f)
+            key = keyof[rep]
+            damaged = work / 'damaged'
+            shutil.copytree(seed_dir, damaged)
+            b = bytearray((damaged / key).read_bytes()); b[-1] ^= 1; (damaged / key).write_bytes(bytes(b))
+            checks['damaged entry'] = one(rep, dict(env, HAO_REPLY_SEED=str(damaged)))
+            stale = work / 'stale'
+            shutil.copytree(seed_dir, stale)
+            other = next(e['key'] for e in m['entries'] if e['key'] != key)
+            shutil.copyfile(seed_dir / other, stale / key)
+            checks['another key\'s entry under its name'] = one(rep, dict(env, HAO_REPLY_SEED=str(stale)))
+            report['miss_request'] = {'group': rep, 'captures': [Path(x['file']).name for x in groups[rep]],
+                                      'seed_ms': got[rep]['ms']}
+            report['misses'] = {k: {'from': v['from'], 'compiled': v['compiled'], 'ms': v['ms'],
+                                    'entry_ignored': v['ignored']} for k, v in checks.items()}
+            # a changed input misses and compiles; a damaged or misplaced entry is ignored (the request's validated
+            # family entry, if it has one, may answer instead)
+            entry = ('damaged entry', 'another key\'s entry under its name')
+            bad = [k for k, v in checks.items() if k not in entry and (v['from'] or not v['compiled'])]
+            bad += [k for k in entry if not checks[k]['ignored'] or checks[k]['from'] == 'seed']
+            if bad:
+                missed.append('misses: ' + ', '.join(bad))
+        if missed:
+            raise SystemExit(f'seed {seed_out}: {json.dumps(report, indent=1)}')
+        return report
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
 def verify_entry(path, key=None):
     """PATH is a checked reply entry (HAOREPL1, its own key, status 0, the reply's SHA-256), under KEY if given."""
     b = Path(path).read_bytes()
@@ -1181,6 +1282,11 @@ def main(argv=None):
     b.add_argument('--other-engine', action='store_true',
                    help='replay another build\'s image with the host\'s GPUCompiler 32023 (recorded in the manifest)')
     b.add_argument('--expect', help='the recorded-request suite\'s expectations (tests/recorded/BUILD.json)')
+    t = sub.add_parser('hits'); t.add_argument('seed'); t.add_argument('--view', required=True)
+    t.add_argument('--captures', nargs='+', required=True); t.add_argument('--process', default='WindowServer')
+    t.add_argument('--all', action='store_true'); t.add_argument('--build'); t.add_argument('--cache')
+    t.add_argument('--other-engine', action='store_true'); t.add_argument('--hostrt'); t.add_argument('--jobs', type=int)
+    t.add_argument('--no-misses', action='store_true')
     c = sub.add_parser('check'); c.add_argument('manifest'); c.add_argument('root')
     k = sub.add_parser('captures'); k.add_argument('out'); k.add_argument('--captures', nargs='*', default=[])
     k.add_argument('--dumps', nargs='*', default=[]); k.add_argument('--entries', nargs='*', default=[])
@@ -1196,6 +1302,9 @@ def main(argv=None):
     elif a.cmd == 'build':
         build(a.out, a.view, a.metal27, a.captures, a.dumps, a.jobs, a.hostrt, a.target, a.cache, a.other_engine,
               a.expect)
+    elif a.cmd == 'hits':
+        print(json.dumps(hits(a.seed, a.view, a.captures, None if a.all else a.process, a.build, a.cache,
+                              a.other_engine, a.hostrt, a.jobs, not a.no_misses), indent=1))
     elif a.cmd == 'captures':
         print(len(captures(a.out, a.captures, a.dumps, a.entries)), 'records', file=sys.stderr)
     elif a.cmd == 'check':
