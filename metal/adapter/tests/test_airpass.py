@@ -78,7 +78,7 @@ class AirPass(unittest.TestCase):
                        check=True)
         subprocess.run(['xcrun', 'metal-as', str(HERE / 'air' / 'crash_cast.ll'), '-o', str(cls.tmp / 'crash_cast-27.air')],
                        check=True)
-        for src in ('inserts', 'raytracing', 'imageblock', 'argbuf_texture', 'argbuf_texture_callee', 'argbuf_sample', 'stencil', 'generic', 'generic_device',
+        for src in ('inserts', 'raytracing', 'imageblock', 'argbuf_texture', 'argbuf_texture_callee', 'argbuf_sample', 'stencil', 'icb_encode', 'plain_forms', 'generic', 'generic_device',
                     'endless', 'endless_plain', 'max_threads', *CRASH_PROBES):
             subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / f'{src}.metal'), '-o', str(cls.tmp / f'{src}-27.air')],
                            check=True)
@@ -303,6 +303,7 @@ class AirPass(unittest.TestCase):
         for src, why in (('raytracing', '(ray tracing)'), ('imageblock', 'ib_fragment (imageblock data: tile memory)'),
                          ('argbuf_texture', 'ab_write (a write to a texture read from memory (an argument buffer))'),
                          ('argbuf_texture_callee', 'ab_write_callee (a write to a texture read from memory'),
+                         ('icb_encode', 'indirect command buffers: a device feature the HD 4000 answers NO'),
                          ('stencil', 'stencil_out (a stencil value written by the fragment function: the HD 4000 cannot export stencil)'),
                          ('generic_device', 'the generic address space (a pointer from device')):
             r = self.run_driver('rewrite', self.tmp / f'{src}-27.air', self.tmp / f'{src}-x.air')
@@ -311,6 +312,17 @@ class AirPass(unittest.TestCase):
         # sampled, read in a callee, the kernel's own texture written in a callee: not refused (its read is translated)
         r = self.run_driver('rewrite', self.tmp / 'argbuf_sample-27.air', self.tmp / 'abs.air')
         self.assertIn(r.returncode, (0, 3), r.stdout + r.stderr)
+
+    def test_coherent_access_and_rate_map_decoding_become_plain_operations(self):
+        src, out = self.tmp / 'plain_forms-27.air', self.tmp / 'plain_forms-x.air'
+        r = self.run_driver('rewrite', src, out)
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertIn('6 coherent, unchecked or rate-map call(s) made plain operations', r.stderr)
+        text = self.text(out)
+        for gone in ('device_coherent', 'map_screen_to_physical', 'map_physical_to_screen'):
+            self.assertNotIn(gone, text)
+        self.assertEqual(text.count('load volatile'), 2, text)
+        self.assertEqual(text.count('store volatile'), 2, text)
 
     def test_generic_address_space_from_private_becomes_private(self):
         src, out = self.tmp / 'generic-27.air', self.tmp / 'generic-27x.air'

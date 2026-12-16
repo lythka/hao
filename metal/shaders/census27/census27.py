@@ -288,6 +288,8 @@ STANDIN_REFUSALS = [  # the stand-in's message, and the class it gives
     ('(ray tracing)', 'refused-ray-tracing'),
     ('(imageblock data: tile memory)', 'refused-imageblock'),
     ('the HD 4000 cannot export stencil', 'refused-stencil-export'),
+    ('a device feature the HD 4000 answers NO', 'refused-device-feature'),
+    ('an Apple GPU feature with no form on the HD 4000', 'refused-device-feature'),
     ('a write to a texture read from memory', 'refused-argument-buffer-texture-write'),
     ('the generic address space', 'refused-generic-pointer'),
     ('a loop that never exits with a branch inside it', 'refused-endless-loop'),

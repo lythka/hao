@@ -128,6 +128,15 @@ installs them.
        On this Mac's GPU every probe's translation gives 27's own results byte for byte (tests/crash_gpu.m: kernels,
        and a render pass whose fragment writes a buffer; float to 64-bit conversions with values in range, where
        27's and the Intel runtime's results are defined alike).
+     - calls the runtime has no block for whose meaning is a plain operation here: `coherent(device)` loads and
+       stores (`air.load.device_coherent`, `air.store.device_coherent`: MPSCore's and MPSNDArray's scans) become
+       volatile loads and stores, as the runtime's own atomic load and store blocks are (the data port reaches device
+       memory through the GPU-wide L3); MetalTools' `mtl.force_not_checked.load.*` (a load shader validation does not
+       check) a load; a rasterization rate map's decoder (`air.map_screen_to_physical_coordinates`,
+       `air.map_physical_to_screen_coordinates`: CoreRE, SceneKit, CoreComposite, Vista, SpatialConnect,
+       CoreRE3DGSFoundation) the coordinate itself: the device answers `supportsRasterizationRateMapWithLayerCount:` NO
+       and `newRasterizationRateMapWithDescriptor:` nil, so every pass it draws has no rate map, where physical and
+       screen coordinates are the same.
      - `bfloat` (MLX's, Morpheus's and MPSNDArray's kernels): 31001 passes the type through and 3802's reader ends
        the process on it ("Invalid value"). Every bfloat becomes i16, its storage, and arithmetic on it is done in
        float: a load widens exactly (`zext << 16`), a store rounds to nearest even (NaN kept quiet; a subnormal
@@ -172,6 +181,14 @@ installs them.
          support binds such textures for reads only (metal/shims/argbuf: a typed UAV write through an argument-buffer
          handle is its open problem 4), so the write would need a writable binding the driver side does not make. Kernels sample textures and use buffers and samplers from argument buffers, and write
          textures they keep in their own memory (CCPortrait's).
+       - what the device answers NO to, with that answer in the reason (census class `refused-device-feature`):
+         indirect command buffers (`air.*_compute_command`, `*_render_command`; `supportsGFXIndirectCommandBuffers` and
+         `supportsCMPIndirectCommandBuffers` NO: MetalTools' ICB support, Vista), tensors (`air.*_tensor*`;
+         `newTensorWithDescriptor:` nil: MPSNDArray), simdgroup asynchronous copies (`simdgroup_async_copy`, events;
+         Apple families NO: MPSMatrix, MPSNDArray), texture atomics (`air.atomic_*_texture_*`; Mac2 and Metal3 NO:
+         MetalFX), and two Apple GPU forms with no HD 4000 form: shader validation's `air.get_private_data`
+         (MetalTools) and block texture reads (`air.block_read_texture_*`, MPSImage). The runtime has no block for any
+         of them; before, a failed compile named the missing block.
        - a fragment's `[[stencil]]` output (stencil export: CoreRE's `fsSFBStencilBreakthrough`, `fsSeparateStencil`,
          `fsMXIStencilAlpha`): Gen7's pixel shader writes no stencil value (stencil export came with Gen9) and 3802
          fails such a fragment without a message; dropping the output would draw a wrong stencil.

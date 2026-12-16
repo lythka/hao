@@ -512,6 +512,74 @@ static int air_drop_logging(LRef mod) {
   return removed;
 }
 
+// Functions the Intel runtime has no block for whose meaning is a plain operation on this device (air_plain_forms):
+//   - air.load.device_coherent / air.store.device_coherent (MSL 3.2 `coherent(device)` memory; MPSCore's and
+//     MPSNDArray's reductions): a volatile load or store, as the runtime's own atomic load and store blocks are; the
+//     HD 4000's data port reads and writes device memory through the GPU-wide L3, so no cache of a single thread
+//     group stands between them, and volatile keeps the compilers from merging or moving them.
+//   - mtl.force_not_checked.load.* (MetalTools' shader validation: a load its instrumentation does not check): a load.
+//   - air.map_screen_to_physical_coordinates / air.map_physical_to_screen_coordinates (a rasterization rate map's
+//     decoder): the coordinate itself. The device answers supportsRasterizationRateMapWithLayerCount NO and
+//     newRasterizationRateMapWithDescriptor: nil, so every render pass on it is drawn without a rate map, where
+//     physical and screen coordinates are the same.
+// Returns the number of calls translated.
+static unsigned air_natural_align(LRef t) {
+  switch (L.LLVMGetTypeKind(t)) {
+  case 1: return 2;                 // half
+  case 2: return 4;                 // float
+  case 3: return 8;                 // double
+  case LK_INTEGER: { unsigned w = L.LLVMGetIntTypeWidth(t) / 8; return w ? w : 1; }
+  case LK_POINTER: return 8;
+  case LK_VECTOR: return air_natural_align(L.LLVMGetElementType(t));
+  default: return 0;
+  }
+}
+static int air_plain_forms(LRef mod) {
+  int done = 0;
+  LRef b = L.LLVMCreateBuilderInContext(L.LLVMGetModuleContext(mod));
+  for (LRef f = L.LLVMGetFirstFunction(mod), nx; f; f = nx) {
+    nx = L.LLVMGetNextFunction(f);
+    const char *nm = air_name(f);
+    if (!L.LLVMIsDeclaration(f)) continue;
+    LRef ft = L.LLVMGlobalGetValueType(f), pt[4], rt = L.LLVMGetReturnType(ft);
+    unsigned np = L.LLVMCountParamTypes(ft);
+    if (np > 4) continue;
+    L.LLVMGetParamTypes(ft, pt);
+    int kind = 0;  // 1 coherent load, 2 coherent store, 3 unchecked load, 4 identity of operand 0
+    if (air_prefix(nm, "air.load.device_coherent.") && np == 1) kind = 1;
+    else if (air_prefix(nm, "air.store.device_coherent.") && np == 2) kind = 2;
+    else if (air_prefix(nm, "mtl.force_not_checked.load.") && np == 1) kind = 3;
+    else if ((air_prefix(nm, "air.map_screen_to_physical_coordinates.") ||
+              air_prefix(nm, "air.map_physical_to_screen_coordinates.")) && np >= 1 && pt[0] == rt) kind = 4;
+    if (!kind) continue;
+    LRef vt = kind == 2 ? pt[0] : rt;
+    if (kind != 4 && (L.LLVMGetTypeKind(pt[kind == 2]) != LK_POINTER || L.LLVMGetElementType(pt[kind == 2]) != vt ||
+                      !air_natural_align(vt)))
+      continue;
+    LRef *calls; int nc = air_calls(f, &calls);
+    if (nc < 0) continue;
+    for (int c = 0; c < nc; c++) {
+      LRef call = calls[c], v = NULL;
+      L.LLVMPositionBuilderBefore(b, call);
+      if (kind == 4) v = L.LLVMGetOperand(call, 0);
+      else if (kind == 2) {
+        LRef st = L.LLVMBuildStore(b, L.LLVMGetOperand(call, 0), L.LLVMGetOperand(call, 1));
+        L.LLVMSetVolatile(st, 1); L.LLVMSetAlignment(st, air_natural_align(vt));
+      } else {
+        v = L.LLVMBuildLoad2(b, vt, L.LLVMGetOperand(call, 0), "");
+        if (kind == 1) L.LLVMSetVolatile(v, 1);
+        L.LLVMSetAlignment(v, air_natural_align(vt));
+      }
+      if (v) L.LLVMReplaceAllUsesWith(call, v);
+      L.LLVMInstructionEraseFromParent(call);
+      done++;
+    }
+    free(calls);
+    L.LLVMDeleteFunction(f);
+  }
+  L.LLVMDisposeBuilder(b);
+  return done;
+}
 // What the HD 4000 compilers cannot take at all, found in 27's module before the downgrade; such a module is refused
 // (a failed compile that names it, air_refusal) instead of being sent:
 //   - multisample array textures: 31001's AIR reader asserts on a 2d_ms_array read ("isRegular||isMultisample||
@@ -666,6 +734,25 @@ static int air_unsupported_decls(LRef mod, int rt) {
     if (rt && (air_prefix(nm, "air.intersect") || strstr(nm, "acceleration_structure") ||
                strstr(nm, "intersection_function") || strstr(nm, "intersection_query")))
       return air_refuse("ray tracing", nm);
+    if (!rt || !L.LLVMGetFirstUse(f)) continue;
+    // features the device does not have, each refused with the device's answer (a failed compile naming it, as the
+    // runtime's missing block gave before, now with the reason)
+    if (strstr(nm, "_compute_command") || strstr(nm, "_render_command"))
+      return air_refuse("indirect command buffers: a device feature the HD 4000 answers NO "
+                        "(supportsGFXIndirectCommandBuffers, supportsCMPIndirectCommandBuffers)", nm);
+    if (strstr(nm, "_tensor"))
+      return air_refuse("tensors: a device feature the HD 4000 answers NO (newTensorWithDescriptor: nil)", nm);
+    if (strstr(nm, "simdgroup_event") || strstr(nm, "simdgroup_async_copy"))
+      return air_refuse("simdgroup asynchronous copies: a device feature the HD 4000 answers NO (Apple GPU families "
+                        "only; supportsFamily: Apple* NO)", nm);
+    if (air_prefix(nm, "air.atomic_") && strstr(nm, "_texture"))
+      return air_refuse("texture atomics: a device feature the HD 4000 answers NO (supportsFamily: Mac2, Metal3 NO)", nm);
+    if (!strcmp(nm, "air.get_private_data"))
+      return air_refuse("shader validation's private data (MetalTools): an Apple GPU feature with no form on the HD 4000 "
+                        "compilers", nm);
+    if (air_prefix(nm, "air.block_read_texture"))
+      return air_refuse("block texture reads: an Apple GPU feature with no form on the HD 4000 compilers (a two-read "
+                        "translation differs from Apple's results: metal/shaders/metallib/lib/block_reads.py)", nm);
   }
   return 0;
 }
@@ -1234,7 +1321,8 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
       if (!air_redeclare(mod, fs[k], NULL, 0, &v, 1, L.LLVMInt32TypeInContext(ctx), 0)) fences++;
     }
   }
-  int logs = air_drop_logging(mod), bools = air_tg_bools(mod), inserts = air_dyn_inserts(mod);
+  int logs = air_drop_logging(mod), bools = air_tg_bools(mod), inserts = air_dyn_inserts(mod), plain = air_plain_forms(mod);
+  if (plain) say("[standin] #%d air: %d coherent, unchecked or rate-map call(s) made plain operations\n", i, plain);
   int crash = airc_translate(i, mod);
   if (reads) {  // the read sampler getter, once unused
     for (LRef f = L.LLVMGetFirstFunction(mod); f; f = L.LLVMGetNextFunction(f))
@@ -1247,7 +1335,7 @@ static int air_rewrite(int i, const uint8_t *m, size_t n, uint8_t **out, size_t 
         break;
       }
   }
-  if (reads || fences || logs || grads || cas || bools || inserts || crash || tx > 0) {
+  if (reads || fences || logs || grads || cas || bools || inserts || plain || crash || tx > 0) {
     char *msg = NULL;
     if (L.LLVMVerifyModule(mod, VERIFY_RETURN, &msg)) {
       say("[standin] #%d air: translated module does not verify (%.200s); not translated\n", i, msg ? msg : "");
