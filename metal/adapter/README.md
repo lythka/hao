@@ -98,15 +98,25 @@ installs them.
      `-ffast-math`, `-frelaxed-math`, `-fno-fast-math`, three different outputs from 31001), or are dropped when
      13.x had no spelling (`-fmetal-math-fp32-functions=fast|precise`, `-fmetal-enable-logging`,
      `-fmetal-rtz-fp-conversion`, and `-fimplicit-invariant-position`, which 27's Metal sends only together with
-     `-fpreserve-invariance`); `-std=metalM.N` above 3.0 becomes `metal3.0`; with `HAO_FE_MODULE_CACHE` (installed:
-     the writable root's `metalfe/`) the module cache moves (the sandbox denies the user cache dir); then every
+     `-fpreserve-invariance`); a drop that changes what the caller gets (`-fmetal-math-fp32-functions=precise`: fp32
+     functions then follow the math mode; `-fmetal-enable-logging`; `-fmetal-rtz-fp-conversion`) is a unified-log line
+     naming the option, every time; `-std=metalM.N` above 3.0 becomes `metal3.0`; with `HAO_FE_MODULE_CACHE` (test
+     harness: run.sh's sandbox denies the user cache dir) the module cache moves, and the installed build keeps 27's
+     path (Compiler-service sandbox, below); then every
      option must be one of 31001's own: [src/options31001.inc](src/options31001.inc), its clang option table read
      by [options31001.py](options31001.py) from the pinned `libGPUCompilerImplLazy.dylib` (`inputs.json`
      `options_31001`: 2,397 names), with `-active-platform=` (Mac Catalyst, read by 31001's Metal driver before
      clang). Any other option is dropped and the unified log names it; an option's own arguments (`-x metal`,
      `-working-directory "DIR"`) are not checked. Host replay (OCLP's 31001): each of the 8 options of 27 that
      failed compiles; the 9 distinct source requests of the capture set (94 captured, 27.2.1) compile before and
-     after, every captured option kept. Type 15 gets its
+     after, every captured option kept.
+     Type 15: 31001 reads 27's function-constant values as they are. MPS computes argument locations from them (a
+     texture at index `MPSMaxBatchSize`, stored by the module's `air.static_init` constructor into the argument's
+     location global), so a specialization with every constant 0 is refused as "texture argument … has invalid
+     location (<0,1>)": 27's own compiler on the host GPU refuses the same specializations with the same text (280 of
+     the census's 285); with every constant 1, 270 of the 285 make their pipeline on the host replay (census27).
+     31001 alone cannot evaluate the two constructors of MPSNDArray's `NDArrayQuantizedMatmul{,_int8Affine}` ("cannot
+     have global constructors"); both call a visible function, which this device refuses anyway. Type 15 also gets its
      specialized name (`MTLFunctionDescriptor.specializedName`, QuartzCore's shaders) moved: 27 puts the name's
      (offset, size) pair at header 0xa8, 31001 reads it at 0x88 (`getReadParametersFromRequest`), which 27 leaves 0.
      Without it 31001 returns the function under its own name, 27's reply handler does not find the specialized
@@ -120,7 +130,8 @@ installs them.
      strings then `bitc`, and aborts the process on any other record (Language Chooser at first boot). The graph text
      is the same in both (src/cache/shaders/lib/capture_dag.py reads it), and 31001 does not read the records 27 adds
      after the modules (`smun`, `rcsa`, `mftp`, `dira`). A request whose layout is not recognised is not sent: the
-     stand-in keeps it (dump folder, else `/private/var/tmp/hao-metal27-PROG-PID-NNN.req14`) and answers it as a
+     stand-in keeps it (the dump trigger folder when there is one, else `hao-metal27-PROG-PID-NNN.req14` in the
+     process's `DARWIN_USER_TEMP_DIR`, else in `/private/var/tmp`) and answers it as a
      failed compile. `HAO_STANDIN_STITCH=1` sends 27's request as it is (A/B). Test cases `stitch` (a function
      graph), `stitch-kernel` (CoreImage's form: a kernel graph with the thread position, a texture and an early
      return; run and read back on the target) and `coreimage` (a CIContext render; target only: the host replay's
@@ -202,9 +213,10 @@ installs them.
      on the caller's stack, status, timings), delivery to 27. For WindowServer (`_windowserver`), make it group
      writable: `mkdir -m 0770 DIR; chgrp _windowserver DIR`. Absent: nothing is written. `HAO_STANDIN_DUMP` keeps
      its own layout (`NNN.TAG`, `log.txt`, no cap). WindowServer's sandbox (`com.apple.WindowServer.sb`) lets it read
-     the folder's metadata but write only temporary folders: a process that cannot write there writes to
-     `/private/var/tmp/hao-metal27-PROG-PID-…` instead, and every log line also goes to the unified log
-     (`log show --predicate 'subsystem == "org.hao.metal27"'`).
+     the folder's metadata but write only temporary folders, and MTLCompilerService's only its own temporary folder:
+     a process that cannot write there writes `hao-metal27-PROG-PID-…` to its `DARWIN_USER_TEMP_DIR` instead (the
+     service: `/private/var/folders/…/T/com.apple.MTLCompilerService/`), else to `/private/var/tmp`, and every log line
+     also goes to the unified log (`log show --predicate 'subsystem == "org.hao.metal27"'`).
    - OCLP's 3802 and 31001 run each request on a stack of their own (`split_stack_call`: an 8 MB `mmap`, unmapped
      when the call returns) and call the reply block there. MetalOld got its replies over XPC. The stand-in takes
      each reply with its own block, copies it, and calls 27's reply handler after the compiler returned, on the
@@ -563,8 +575,9 @@ reply kept under a content key:
   counts with the seed's `stack.txt` identity.
 - **Lookup**: the read-only seed (`/System/Library/PrivateFrameworks/MTLCompiler.framework/Versions/32023/Resources/
   org.hao.metal27.replies`, recipe [golden-gate-metal27-replies](../../../patches/golden-gate-metal27-replies/README.md)),
-  then the process's own cache, `DARWIN_USER_CACHE_DIR/org.hao.metal27/replies` (written atomically, 256 MB at
-  most). An entry carries its key and the SHA-256 of its bytes; one that does not check is ignored. Only status-0
+  then the process's own cache, `DARWIN_USER_TEMP_DIR/org.hao.metal27/replies` (in the compiler service
+  `/private/var/folders/…/T/com.apple.MTLCompilerService/org.hao.metal27/replies`, shared by every service instance of
+  one user; written atomically, 256 MB at most). An entry carries its key and the SHA-256 of its bytes; one that does not check is ignored. Only status-0
   replies are kept.
 - **Switches**: root-owned files in `/private/var/db/hao` (a compiler service gets no client environment):
   `metal27-replies-off`, `metal27-replies-seed-only`, `metal27-replies-cache-only`, `metal27-log`,
@@ -572,7 +585,7 @@ reply kept under a content key:
   reads `HAO_REPLY_*` instead.
 - **Capture** (`make.py capture`): the installed stand-ins with the cache off that write every request with its key
   (`PROG-PID-NNNNN.cap`, `.caplog`, `.stack`) to `/private/var/db/hao/metal27-capture` (1777, root-owned), else to
-  `DARWIN_USER_CACHE_DIR/org.hao.metal27/capture`. `make.py standins` builds the product stand-ins alone.
+  `DARWIN_USER_TEMP_DIR/org.hao.metal27/capture`. `make.py standins` builds the product stand-ins alone.
 - **Seed**: [replyseed.py](replyseed.py) (`src/build metal27-replies`, row `metal27_replies`) builds the image's
   stack from the set's rows (`view`: OCLP's install map, then `pipeline/materialize.py` for the declared files), a
   Rosetta runtime of it (`hostrt`: relinked, ad hoc signed, checked section by section against the view), and replays
@@ -584,8 +597,40 @@ reply kept under a content key:
   26C62 seed is made on a 26C62 host.
 
 Tests: [tests/test_replycache.py](tests/test_replycache.py) (a fake compiler: key parts, hit and miss, seed then
-cache, damaged entries, switches, capture records, the C and Python identities, the manifest check;
+cache, damaged entries, switches, capture records, the C and Python identities, the manifest check; the installed
+cache inside 27's own compiler-service sandbox, [tests/sandbox_probe.c](tests/sandbox_probe.c);
 `REPLYSEED_BUILD=DIR` also replays WindowServer's request #30 from a seed on the host's Rosetta runtime).
+
+## Compiler-service sandbox
+
+The installed stand-ins run in 27's own x86_64 `MTLCompilerService` (the pack keeps 27's profile). The service
+unsets `TMPDIR`, sets the user-dir suffix `com.apple.MTLCompilerService`, makes `DARWIN_USER_TEMP_DIR` and enters the
+named profile `com.apple.MTLCompilerService` with `_TMPDIR` = its real path (`initializeSandbox`), before it loads
+any compiler. The profile (`/System/Library/Sandbox/Profiles/com.apple.mtlcompilerservice.sb`; the file, its
+`dyld-support.sb` import and `initializeSandbox` are the same in 26B131 and 26C62) lets it read all of `/System`,
+map executables from `/System/Library`, read and write `_TMPDIR`, write `/Library/Logs/DiagnosticReports/MTLCompiler`,
+read and write what a client's sandbox token opens (27's Metal sends one for the client's module cache,
+`MTLGetModulesCachePath`, as `sandboxTokens`), read metadata under `/private` and `/usr`, every sysctl, the
+preference domains `com.apple.Metal`, `com.apple.MTLCompilerService` and any-application, and a short list of mach
+services (logd, diagnosticd, cfprefsd, notifyd, opendirectory). Measured on the host with the real profile, entered
+the same way (an arm64 probe; the rules are the same for x86_64): a file under `/usr/lib` or in a folder outside
+`/System` can be neither read nor loaded ("file system sandbox blocked open()"); `DARWIN_USER_CACHE_DIR` and
+`/private/var/tmp` cannot be written, `chdir` is denied; in `_TMPDIR` mkdir, exclusive create, write, rename, read,
+readdir, lstat and unlink work; `kern.osversion`, `mmap`/`mprotect`/`munmap` of 8 MB work.
+
+| What runs in the service | Path or operation | Under 27's profile |
+|---|---|---|
+| stand-in, both compilers, GPUCompiler libraries, compat, Intel plugin, IGIL, iCBE, runtime bitcode | `/System/Library/...` read and mapped | allowed |
+| reply seed | `/System/.../32023/Resources/org.hao.metal27.replies` read | allowed |
+| reply cache, capture | `DARWIN_USER_TEMP_DIR/org.hao.metal27/` | allowed (was `DARWIN_USER_CACHE_DIR`: denied, every store failed and every lookup missed) |
+| 31001's module cache (source requests) | 27's `-fmodules-cache-path`, the client's folder | allowed by the client's token (the installed build used to move it to the cache root: denied) |
+| switches | `lstat` in `/private/var/db/hao` | allowed (metadata) |
+| dumps, unrecognised stitching requests | trigger folder, then `DARWIN_USER_TEMP_DIR`, then `/private/var/tmp` | the temporary folder is allowed |
+| `/usr/lib/libHaoMetalShim.dylib` | both MTLCompilers link Metal, and Metal27 re-exports the shim from `/usr/lib` | **denied** unless dyld takes the shim from its shared cache: then no compiler loads and the stand-in ends the service. Not a stand-in fix: the shim belongs under `/System/Library` for this profile (its path is also in `producers/inputs/metal27` and the pins) |
+| the shim's weak `/usr/lib/hao-live-text/LiveText.dylib` | weak load | denied; a weak load, nothing in the service uses it |
+| `open_31001`'s retry with cwd `/` | `chdir` | denied; only reached when the first `dlopen` fails, which the pack's absolute helper path prevents |
+| Intel plugin's preferences | domain `com.apple.MTLIntelCompiler` (shader dumps) | not in the profile's domains: no value, the plugin's default (no dumps) |
+| unified log, os_log | logd, diagnosticd | allowed |
 
 ## Host replay
 
@@ -602,6 +647,11 @@ src/metal/adapter/host-control.sh REPLAY_RUNTIME OUT/metal27-adapter-test OUT/wo
     RUNS NAME render-texture render-27.metallib
 ```
 
+The interposer also serves the System files the runtime's compilers open by absolute path from the runtime's
+`root/` (any `/System/...` path with a copy there, for `stat`, `open`, `fopen`, `access` and `dlopen`); `host-runtime`
+puts the GPUCompiler and MTLCompiler frameworks there, so 3802's frontend finds its precompiled headers and
+libGPUCompiler `libGPUCompilerImplLazy.dylib` (AvatarKit's SceneKit profiles: 1,098 of 1,098 pipelines on the census,
+965 undecided before).
 `REPLAY_RUNTIME` is a runtime made by `src/cache/shaders/lib/prepare.py` (r38 was used). `--laptop-paths` restores OCLP
 31001 libLLVM's relative helper path, as installed on the target. `host-control.sh` runs the same case under the
 runtime's MetalOld with the stand-in in capture mode (`HAO_STANDIN_ROUTE=3802`), so MetalOld's 3802 requests and
