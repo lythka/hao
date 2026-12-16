@@ -152,15 +152,16 @@ differ (another specialization, partner stage, attachment or layout) apart, per 
 
 ## Results
 
-Measured 2026-12-16 at `metal/metal27-fix5`. Each build through its own bundle (`make.py bundle` from that build's
-x86_64 cache: the Metal27 cut is the pinned one, `dbb5e8e8…` and `fb78b3fa…`; stand-in source stamp `6afa3ecc…`,
-the same in the installed stand-ins), the host runtime above made with `--pack` from the 26B131 `gpu-hd4000-metal27`
-tree (runtime `589bbbfc…`: OCLP's 4,357 blocks and the 1,251 helpers; `iCBE.dylib` argbuf's wrapper `ac807bdf…` over
-`iCBE-real.dylib` `25ea0603…`; compat `9ed9b335…`; IGIL filter `e6edde5f…`, the same files in the 26C62 tree),
-`-j 14`, the 900 s limit, and `--overlay` of the profile's 28 repaired libraries and the hello library, made by
-`metallib` from that build's System. 27.2.1 is the Golden Gate System; 27.3 is the System volume of
-`UniversalMac_27.3_26C62_Restore.ipsw` (`141-78788-086`), which does not hold the App cryptex's 3 Safari libraries.
-14.5 min of wall time on each build.
+Measured 2026-12-16 at `metal/metal27-compare` (the code of `metal/metal27-fix5`, which these numbers first came from).
+Each build through its own bundle (`make.py bundle` from that build's x86_64 cache: the Metal27 cut is the pinned
+one, `dbb5e8e8…` and `fb78b3fa…`; stand-in source stamp `6afa3ecc…`, the same in the installed stand-ins) and its own
+host runtime, made with `--pack` from that build's `gpu-hd4000-metal27` tree (runtime `589bbbfc…`: OCLP's 4,357
+blocks and the 1,251 helpers; `iCBE.dylib` argbuf's wrapper `ac807bdf…` over `iCBE-real.dylib` `25ea0603…`; compat
+`9ed9b335…`; IGIL filter `e6edde5f…`: the same files in both trees), the 900 s limit, and `--overlay` of the
+profile's 28 repaired libraries and the hello library, made by `metallib` from that build's System. 27.3 is the
+System volume of `UniversalMac_27.3_26C62_Restore.ipsw` (`141-78788-086`), which does not hold the App cryptex's 3
+Safari libraries; 27.2.1 is the Golden Gate System. Wall time 14.9 min on 27.3 (`-j 10`), 45.9 min on 27.2.1 (`-j 5`,
+the host shared with other work). The bundles and host runtimes are byte for byte those of the fix5 runs.
 
 | | 27.2.1 (26B131) | 27.3 (26C62) |
 |---|---:|---:|
@@ -200,36 +201,86 @@ No compile ends the compiler process. The profile's 29 libraries, repaired: 14 p
 6,882 pipelines (6,887 on 27.3), 164 failing functions. 42 of the 43 functions retried after an endless-loop refusal
 make their pipeline (`loop_retry`). CoreUSDEdit's `generate_camera_rays` compiles under the limit.
 
-Against the baselines these replace (the merged stack, `metal/metal27-rebase`), `compare` lists on each build no new
-failure, 71 functions that no longer fail and 48 whose failing class changed. Per function (the same on both builds):
+The regenerated rows against the fix5 runs' rows (full outer join, each build): no unexplained change; 1 detail change,
+the same on both builds (GESS `steel_gemm_splitk_nt_float32_float32_bm16_bn32_bk16_wm2_wn2_MN_naligned_K_naligned`,
+`refused-matrix-width` both times, built for 8 lanes where it was 16). Against the format 1 baselines (failing
+functions by name, the rest by count per class): no change.
 
-- `refused-function-cast` → `ok` 35, → `ok-fragment-unlinked` 1 (CinematicCommunication 34, DynamicBackgroundPoster
-  `Glitter_shader_30`, WeatherUI `V136DefaultBackground_shader_227`): the linked `vfx::api::applySystemTreatments` is
-  called directly (fnptr.c);
-- `compile-intrinsic` → `ok` 23: rasterization rate map decoders 15 (CoreRE 5, SceneKit 4, CoreComposite 2,
-  SpatialConnect 2, Vista 1, CoreRE3DGSFoundation 1), coherent loads and stores 6 (MPSCore 5, MPSNDArray 1), MetalTools'
-  unchecked loads 2;
-- `crash-intel-plugin` → `ok` 7: VFX `deferred_rendering_frag`, `particle_surface_frag`, `pbr_fragment` (both copies;
-  the iCBE wrapper's AIR hook now rewrites the functions they call), CoreRE `vsSdfFont` (a private ushort2 table);
-- `compile-other` → `ok` 4 (CoreRE `vsRealityPbrOpenSubdiv`: 13.x vertex buffer layouts; `fsFragmentQuery`: a byte
-  store at a fragment input's index; QuartzCore `simple_rim_lph`: a sampler passed to a helper; DeepVideoProcessingCore
-  `calcSIFTDescriptor`: the wrapper's per-array spills), → `ok-fragment-unlinked` 1 (QuartzCore `simple_rim_lpf`);
-- `compile-intrinsic` → `refused-device-feature` 23, `refused-device-pointer` → `refused-device-feature` 3 (MetalTools'
-  `MTLLegacySVICBSupport` vertex functions also encode commands);
-- `compile-other` → `refused-argument-buffer-texture-write` 18 (CoreComposite), → `refused-stencil-export` 3,
-  → `refused-sample-offset` 1 (CoreRE `fsOverdrawHeatmap`).
+26B131 against 26C62 (rows): no function both builds have changes its class or rank. 401 of the 403 libraries both
+have are rebuilt (sha256), MusicUI and MusicUI_Mac are gone (4 `ok` functions each), 2 binary archives are new
+(AccessibilityPhysicalInteraction, VideoProcessing `ProcessAccelerateAOT`), 56 functions are new (NodesUI 23, CoreRE
+25, CommunicationsUI 4, ShaderGraph 2, WeatherMaps 2: 36 `ok`, 20 with no stage), and 70 functions in rebuilt
+libraries take another partner stage (or specialization) with the same class. Each of these is an entry of
+[reviewed.json](reviewed.json); `compare --strict` 26B131 to 26C62 exits 0, on the rows and on the baselines.
 
-`compare` 26B131 against 26C62: no new failure, no changed class (26C62 adds 2 binary archives, lacks the 2 MusicUI
-libraries).
+### The shipping stack (peer)
+
+The census of 27.3's libraries through the shipping stack's host replay (control.py; `-j 8`, 64 min: every compile
+that ends the compiler starts the process again), with the metal27 census's inputs (the same overlays, partner
+library, constants policy and fake device). The shipping stack's own repaired libraries (row
+metallib_repairs_golden_gate) are made from 27.2.1 and name 27.2.1's libraries as their sources: none of the 21 is
+27.3's, so on 27.3 its recipe has no library to install; the inputs here are the metallib tool's repairs of 27.3's
+libraries, which on 27.2.1 are byte for byte the row's.
+
+| Scorecard (27.3) | Functions | metal27: ok / unlinked / failed / aborted / undecided | Shipping: ok / unlinked / failed / aborted / undecided |
+|---|---:|---|---|
+| CoreDisplay | 4 | 4 / 0 / 0 / 0 / 0 | 4 / 0 / 0 / 0 / 0 |
+| QuartzCore | 240 | 146 / 48 / 46 / 0 / 0 | 143 / 0 / 4 / 46 / 47 |
+| RenderBox (2 libraries) | 109 | 71 / 3 / 8 / 0 / 0 | 70 / 0 / 9 / 0 / 3 |
+| VectorKit (2) | 353 | 282 / 65 / 6 / 0 / 0 | 282 / 0 / 0 / 7 / 64 |
+| WeatherUI (2) | 31 | 30 / 1 / 0 / 0 / 0 | 30 / 0 / 0 / 0 / 1 |
+| CoreComposite | 186 | 130 / 9 / 47 / 0 / 0 | 123 / 0 / 37 / 23 / 3 |
+| GESS (2) | 12,836 | 11,101 / 0 / 1,735 / 0 / 0 | 8,056 / 0 / 0 / 4,780 / 0 |
+| repaired overlay (29) | 7,467 | 6,887 / 248 / 164 / 0 / 0 | 6,827 / 0 / 57 / 178 / 237 |
+| all but GESS (403) | 31,268 | 13,982 / 338 / 1,162 / 0 / 0 | 13,122 / 0 / 337 / 1,697 / 326 |
+| all (405) | 44,104 | 25,083 / 338 / 2,897 / 0 / 0 | 21,178 / 0 / 337 / 6,477 / 326 |
+
+Function by function (`peer`; the rest have no stage, are an Apple GPU driver's, or rank the same: 21,175 pipelines
+and 325 clean failures on both):
+
+- metal27 makes the pipeline, the shipping stack does not: 3,908 (3,902 end its compiler: bfloat 1,679 and
+  `max_work_group_size` 900 among them, IGIL's missing intrinsics 1,098, Intel plugin 157; 6 fail cleanly); metal27
+  compiles the fragment (link unchecked) where the shipping stack fails: 12.
+- both fail, metal27 cleanly where the shipping compiler ends: 2,569 (simdgroup_matrix width 1,772, ray tracing 546,
+  imageblock and tile memory, device features, argument-buffer texture writes).
+- the shipping stack makes the pipeline, metal27 refuses: 3, CoreRE's `fsBreakthroughMeshStoreBreakers` (3
+  libraries): imageblock data, refused by design (tile memory nothing on this GPU writes).
+- not decided for the shipping stack: 326 fragments metal27 compiles with their link unchecked. The census tells a
+  compiled fragment from the stand-in's request trace, which MetalOld's route has not; these are a harness limit, not
+  a result.
+- different entry: 74 functions whose variants differ, counted apart in `peer`: 20 with the same outcome; 43 where
+  metal27's endless-loop refusal makes the census retry with numbers 1 (MTLBVHBuilder 33, MPSRayIntersector 9,
+  MPSNeuralNetwork 1), which it never reaches on the shipping stack, whose compiler ends on the first
+  specialization; AppleMetalOpenGLRenderer's `dsTextureToBuffer`, whose specialization the stand-in refuses (a multisample array
+  texture) and MetalOld sends to 31001, which ends; 10 fragments whose own compile fails on the shipping stack, so no partner
+  stage is looked for.
+- library verdicts: 30 libraries pass on metal27 and fail on the shipping stack; MetalOld refuses 3 binary archives
+  27's Metal loads (VFXAssets, PhotosUIPrivate, AccessibilityPhysicalInteraction: "invalid format").
+
+Every compile that ended the shipping stack's process ended in its compilers (31001's downgrade, IGIL, the Intel
+plugin, 3802's LLVM): no backtrace runs through the replay's fake device. On the target those compiles run in
+MTLCompilerService, whose end the client sees as a failed compile, the service started again.
+
+27.2.1, the shipping stack's own build (`-j 6`, 45 min), the same inputs: the same outcome pairs as on 27.3 but one
+(metal27 compiles the fragment where the shipping compiler ends: 7, 6 on 27.3): 3,902 + 6 pipelines and 13 fragments
+metal27 only, 2,569 clean failures where the shipping compiler ends, the same 3 CoreRE refusals, 325 undecided, 28
+library verdicts that differ; shipping stack: 21,154 ok, 337 failed, 6,478 aborted of 44,056. With each stack's own
+repaired libraries (the shipping stack repairs 21 of the 28: CoreImage `default`, CMImaging, ClothPhysics,
+CoreComposite `default-cc`, HDRProcessing, PhotosSpatialMediaCore and RealityCoreTextureProcessing are the System's
+own; the 21 are byte for byte the same files), the shipping stack makes 18 fewer pipelines in those 7 libraries
+than with the repaired copies (where 3802's reader ends 12, the downgrade 3, other 3; 1 more ends in the downgrade
+where it failed cleanly), and there metal27 makes 40 pipelines the installed shipping stack ends on, and fails
+cleanly on 61 more.
 
 ## Baselines
 
-[baseline-26B131.json](baseline-26B131.json) (27.2.1) and [baseline-26C62.json](baseline-26C62.json) (27.3): totals by
-class, intrinsic family and language version, and per library its container, verdict, counts and failing functions,
-each build through its own Metal27 as above. The profile's libraries are counted as the pack installs them (repaired,
-`repaired: true`). Failing functions are grouped by class and detail. What failed where is the input for repairs
-(`metal/shaders/metallib/profiles/`) and for the AIR lowerings; `compare` between the two builds lists no new failure
-on 27.3.
+[baseline-26C62.json](baseline-26C62.json) (27.3) and [baseline-26B131.json](baseline-26B131.json) (27.2.1), format 2:
+route, target, totals by class, intrinsic family and language version, the scorecards, and per library its content
+sha256, container, verdict and counts, its rows (every function but those with a pipeline made or no stage: symbol,
+class, detail, variant; details and variants interned at the top) and the digests of the rest, each build through its
+own Metal27 as above. The profile's libraries are counted as the pack installs them (repaired, `repaired: true`). What
+failed where is the input for repairs (`metal/shaders/metallib/profiles/`) and for the AIR lowerings; `compare
+--strict` between the two builds lists no unreviewed change.
 
 Limits: compile only (no pixels); constants all 0 (or the retries above), not an app's own values; vertex and
 stage-input descriptors made from the stage-in types; fragments paired with vertex stages by name and shared
