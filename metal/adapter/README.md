@@ -1104,6 +1104,26 @@ supported, the shim's capability answer). With the native route off
 (`HAO_STANDIN_NATIVE=0`) OCLP's 3802 also takes the IGC plugin and compiles the downgraded modules: 20/21 (`linked`
 fails).
 
+**Skylake: the stand-in against 27's own MTLCompiler loaded without it (2026-12-16).** The same SKL replay, with
+the bundle's stand-ins (this checkout) or with 27's own MTLCompiler of one version (`native.py`'s cut of that build)
+at both `Versions/3202x/MTLCompiler` paths, so 27's Metal loads Apple's compiler itself and no stand-in is in the
+process (checked in each run's load log). Routes: stand-in 32023, stand-in 32024 (`HAO_MTLCOMPILER_NATIVE`), stock
+32023, stock 32024, and on 26B131 also the host's own `/System` 32023 (no MTLCompiler in the bundle). 26 cases: the
+21 above at both targets, `fnptr`, `fnptr-render`, `dynamic-library`, `binary-archive` with RenderBox's archive and
+with `HAO_ARCHIVE_KERNELS` (a pipeline from an archive, a new archive, `addComputePipelineFunctions`,
+`serializeToURL`), and `async` (8 source libraries and their compute pipelines with completion handlers, 2 render
+pipelines with one, 8 pipelines from 8 threads: 36 compiler requests). 26C62: 104 runs, 26B131: 130 runs; every
+case gives the same RESULT line (timing aside), the same reflection lines and TEARDOWN OK on every route: 22
+COMPILE-OK, 3 PASS, `fnptr-render` UNSUPPORTED (`supportsFunctionPointersFromRender` NO) each. Every reply of 27's
+compiler came before its `BuildRequest` returned (164 native requests per build); in one process 27's Metal makes one
+compiler call at a time (`async`: never two in flight). With the in-process compiler 27's Metal calls a completion
+handler on its compile queue, and a compile started inside the handler `dispatch_sync`s onto that queue (libdispatch
+traps, SIGILL), with or without the stand-in: `async` starts its pipelines outside the handlers. Not covered on the
+host: 27's `MTLCompilerService` (XPC). Without the in-process switch launchd starts the host's arm64 service, which
+aborts in `CompilerPluginInterface::messageHandler` (`XPC_ERROR_CONNECTION_INTERRUPTED` for `add1`, `source`,
+`render-color`, both builds) and could not load the x86_64 IGC plugin anyway; the service, its sandbox and the plugin
+path check need a Skylake Mac.
+
 ## Verify
 
 ```sh
