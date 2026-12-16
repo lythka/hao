@@ -680,6 +680,11 @@ static int air_unsupported(LRef mod, const uint8_t *m, size_t n) {
   if (air_generic_space(mod) < 0) return air_refuse("a pointer from device, constant or threadgroup memory", "the generic address space");
   if (memmem(m, n, "air.imageblock_data", 19) && (fn = air_stage_with(mod, "air.fragment", "air.imageblock_data", 1)))
     return air_refuse("imageblock data: tile memory", fn);
+  // a fragment's [[stencil]] output (stencil export): Gen7's pixel shader writes no stencil value (render target and
+  // depth only; stencil export came with Gen9), and 3802 fails such a fragment without a message. Dropping the output
+  // would draw a wrong stencil, so it is refused.
+  if (memmem(m, n, "air.stencil", 11) && (fn = air_stage_with(mod, "air.fragment", "air.stencil", 1)))
+    return air_refuse("a stencil value written by the fragment function: the HD 4000 cannot export stencil", fn);
   return 0;
 }
 

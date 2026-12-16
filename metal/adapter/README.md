@@ -172,6 +172,9 @@ installs them.
          support binds such textures for reads only (metal/shims/argbuf: a typed UAV write through an argument-buffer
          handle is its open problem 4), so the write would need a writable binding the driver side does not make. Kernels sample textures and use buffers and samplers from argument buffers, and write
          textures they keep in their own memory (CCPortrait's).
+       - a fragment's `[[stencil]]` output (stencil export: CoreRE's `fsSFBStencilBreakthrough`, `fsSeparateStencil`,
+         `fsMXIStencilAlpha`): Gen7's pixel shader writes no stencil value (stencil export came with Gen9) and 3802
+         fails such a fragment without a message; dropping the output would draw a wrong stencil.
        - a call through a function cast to another parameter list (CoreRE's fsBlurTransparent: IGIL ends the
          process; which argument goes to which parameter is not defined), and in a vertex or fragment function a
          pointer loaded from device memory (MetalTools' ICB validation: the Intel compiler has no binding for it in

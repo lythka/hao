@@ -78,7 +78,7 @@ class AirPass(unittest.TestCase):
                        check=True)
         subprocess.run(['xcrun', 'metal-as', str(HERE / 'air' / 'crash_cast.ll'), '-o', str(cls.tmp / 'crash_cast-27.air')],
                        check=True)
-        for src in ('inserts', 'raytracing', 'imageblock', 'argbuf_texture', 'argbuf_texture_callee', 'argbuf_sample', 'generic', 'generic_device',
+        for src in ('inserts', 'raytracing', 'imageblock', 'argbuf_texture', 'argbuf_texture_callee', 'argbuf_sample', 'stencil', 'generic', 'generic_device',
                     'endless', 'endless_plain', 'max_threads', *CRASH_PROBES):
             subprocess.run(['xcrun', 'metal', '-c', str(HERE / 'air' / f'{src}.metal'), '-o', str(cls.tmp / f'{src}-27.air')],
                            check=True)
@@ -303,6 +303,7 @@ class AirPass(unittest.TestCase):
         for src, why in (('raytracing', '(ray tracing)'), ('imageblock', 'ib_fragment (imageblock data: tile memory)'),
                          ('argbuf_texture', 'ab_write (a write to a texture read from memory (an argument buffer))'),
                          ('argbuf_texture_callee', 'ab_write_callee (a write to a texture read from memory'),
+                         ('stencil', 'stencil_out (a stencil value written by the fragment function: the HD 4000 cannot export stencil)'),
                          ('generic_device', 'the generic address space (a pointer from device')):
             r = self.run_driver('rewrite', self.tmp / f'{src}-27.air', self.tmp / f'{src}-x.air')
             self.assertEqual(r.returncode, 5, src + r.stdout + r.stderr)

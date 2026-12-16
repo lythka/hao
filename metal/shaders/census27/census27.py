@@ -287,6 +287,7 @@ STANDIN_REFUSALS = [  # the stand-in's message, and the class it gives
     ('simdgroup_matrix needs a 32-lane SIMD-group', 'refused-matrix-width'),   # built for 8 or 16 lanes
     ('(ray tracing)', 'refused-ray-tracing'),
     ('(imageblock data: tile memory)', 'refused-imageblock'),
+    ('the HD 4000 cannot export stencil', 'refused-stencil-export'),
     ('a write to a texture read from memory', 'refused-argument-buffer-texture-write'),
     ('the generic address space', 'refused-generic-pointer'),
     ('a loop that never exits with a branch inside it', 'refused-endless-loop'),
