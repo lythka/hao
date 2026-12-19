@@ -745,3 +745,94 @@ func TestRealStep(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+
+func stubBindingInfoPlist(info []byte) []byte {
+	infoSum := work.SHA256(info)
+	infoBytes, _ := hex.DecodeString(infoSum)
+	ident := []byte("prog\x00\x00\x00\x00")
+	cdLen := uint32(48 + len(ident) + 32 + 32)
+	sbLen := uint32(20 + cdLen)
+
+	var prefix []byte
+	for _, v := range []uint32{0xfeedfacf, codesig.CPUX8664, 3, 2, 3, 160, 0, 0} {
+		prefix = binary.LittleEndian.AppendUint32(prefix, v)
+	}
+	appendSeg := func(name string, vmaddr, vmsize, fileoff, filesize uint64, prot uint32) {
+		prefix = binary.LittleEndian.AppendUint32(prefix, 0x19)
+		prefix = binary.LittleEndian.AppendUint32(prefix, 72)
+		segName := make([]byte, 16)
+		copy(segName, name)
+		prefix = append(prefix, segName...)
+		prefix = binary.LittleEndian.AppendUint64(prefix, vmaddr)
+		prefix = binary.LittleEndian.AppendUint64(prefix, vmsize)
+		prefix = binary.LittleEndian.AppendUint64(prefix, fileoff)
+		prefix = binary.LittleEndian.AppendUint64(prefix, filesize)
+		for _, v := range []uint32{prot, prot, 0, 0} {
+			prefix = binary.LittleEndian.AppendUint32(prefix, v)
+		}
+	}
+	appendSeg("__TEXT", 0x100000000, 0x1000, 0, 192, 5)
+	appendSeg("__LINKEDIT", 0x100001000, 0x1000, 192, uint64(sbLen), 1)
+	for _, v := range []uint32{0x1d, 16, 192, sbLen} {
+		prefix = binary.LittleEndian.AppendUint32(prefix, v)
+	}
+	codeBytes, _ := hex.DecodeString(work.SHA256(prefix))
+
+	var sb []byte
+	for _, v := range []uint32{0xfade0cc0, sbLen, 1, 0, 20, 0xfade0c02, cdLen, 0x20100, 2, uint32(48 + len(ident) + 32), 48, 1, 1, uint32(len(prefix))} {
+		sb = binary.BigEndian.AppendUint32(sb, v)
+	}
+	sb = append(sb, 32, 2, 0, 12)
+	sb = binary.BigEndian.AppendUint32(sb, 0)
+	sb = binary.BigEndian.AppendUint32(sb, 0)
+	sb = append(sb, ident...)
+	sb = append(sb, infoBytes...)
+	sb = append(sb, codeBytes...)
+	return append(prefix, sb...)
+}
+
+func TestNativeX8664BundleReplacementSkipsBoundPlistDiff(t *testing.T) {
+	f := newFixture(t)
+	f.overlays()
+	appRel := "System/Applications/Photo Booth.app/Contents/MacOS/Photo Booth"
+	plistRel := "System/Applications/Photo Booth.app/Contents/Info.plist"
+	applePlist := []byte("<plist><string>27.2</string></plist>")
+	donorPlist := []byte("<plist><string>14.7-oclp</string></plist>")
+	boundStub := stubBindingInfoPlist(applePlist)
+	nativeBin := executable(codesig.CPUX8664, "9", "oclp-donor-x86_64")
+
+	put(t, f.system+"/"+appRel, nativeBin)
+	put(t, f.system+"/"+plistRel, donorPlist)
+	put(t, f.payload+"/embed/stubs/photobooth.stub", boundStub)
+	merged, err := codesig.Combine(f.guest, boundStub, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pbEntry := map[string]any{
+		"path":          appRel,
+		"stub":          "stubs/photobooth.stub",
+		"stub_sha256":   work.SHA256(boundStub),
+		"source_sha256": work.SHA256(f.guest),
+		"result_sha256": work.SHA256(merged),
+		"bound":         []any{map[string]any{"slot": -1, "file": plistRel, "sha256": work.SHA256(applePlist)}},
+	}
+	f.manifest["files"] = []any{f.entry, pbEntry}
+	if _, err := f.run(); err != nil {
+		t.Fatalf("expected native x86_64 bundle replacement to succeed, got: %v", err)
+	}
+	rec := f.record()
+	kept, _ := rec["kept_native"].([]any)
+	if len(kept) != 1 || kept[0] != appRel {
+		t.Fatalf("kept_native = %v, want [%s]", kept, appRel)
+	}
+
+	// mode == "translate" with donor Info.plist must still fail checkBound
+	translateEntry := map[string]any{}
+	for k, v := range pbEntry {
+		translateEntry[k] = v
+	}
+	translateEntry["mode"] = "translate"
+	f.manifest["files"] = []any{f.entry, translateEntry}
+	f.refused("bound " + plistRel + " differs")
+}

@@ -488,5 +488,61 @@ class InstallPaths(unittest.TestCase):
                 self.assertEqual(have, want)
 
 
+    def _stub_binding_info_plist(self, info_bytes):
+        """A thin x86_64 stub with an embedded CodeDirectory binding slot -1 (Info.plist) via SHA-256."""
+        info_sha = hashlib.sha256(info_bytes).digest()
+        ident = b'prog\x00\x00\x00\x00'
+        # mach_header_64 (32) + __TEXT (72) + __LINKEDIT (72) + LC_CODE_SIGNATURE (16) = 192 bytes
+        cd_len = 48 + len(ident) + 32 + 32
+        sb_len = 20 + cd_len
+        hdr = struct.pack('<IIIIIIII', 0xfeedfacf, hao_fat.CPU_X86_64, 3, 2, 3, 160, 0, 0)
+        text_seg = struct.pack('<II16s4Q4I', 0x19, 72, b'__TEXT', 0x100000000, 0x1000, 0, 192, 5, 5, 0, 0)
+        link_seg = struct.pack('<II16s4Q4I', 0x19, 72, b'__LINKEDIT', 0x100001000, 0x1000, 192, sb_len, 1, 1, 0, 0)
+        cs_cmd = struct.pack('<IIII', 0x1d, 16, 192, sb_len)
+        prefix = hdr + text_seg + link_seg + cs_cmd
+        code_sha = hashlib.sha256(prefix).digest()
+        cd = struct.pack('>9I4B2I', 0xfade0c02, cd_len, 0x20100, 2, 48 + len(ident) + 32, 48,
+                         1, 1, len(prefix), 32, 2, 0, 12, 0, 0) + ident + info_sha + code_sha
+        sb = struct.pack('>IIIII', 0xfade0cc0, sb_len, 1, 0, 20) + cd
+        return prefix + sb
+
+    def test_native_x86_64_bundle_replacement_skips_bound_plist_diff(self):
+        app_rel = 'System/Applications/Photo Booth.app/Contents/MacOS/Photo Booth'
+        plist_rel = 'System/Applications/Photo Booth.app/Contents/Info.plist'
+        apple_plist = b'<plist><string>27.2</string></plist>'
+        donor_plist = b'<plist><string>14.7-oclp</string></plist>'
+        bound_stub = self._stub_binding_info_plist(apple_plist)
+        native_bin = executable(hao_fat.CPU_X86_64, '9' * 32, b'oclp-donor-x86_64')
+
+        app_path = self.system / app_rel
+        plist_path = self.system / plist_rel
+        app_path.parent.mkdir(parents=True, exist_ok=True)
+        app_path.write_bytes(native_bin)
+        plist_path.write_bytes(donor_plist)
+        (self.payload / 'embed/stubs/photobooth.stub').write_bytes(bound_stub)
+
+        pb_entry = dict(
+            path=app_rel,
+            stub='stubs/photobooth.stub',
+            stub_sha256=digest(bound_stub),
+            source_sha256=digest(self.guest),
+            result_sha256=digest(hao_fat.combine(self.guest, bound_stub)),
+            bound=[dict(slot=-1, file=plist_rel, sha256=digest(apple_plist))],
+        )
+        self.manifest['files'].append(pb_entry)
+        rc, out = self.run_install()
+        self.assertEqual(rc, 0, out)
+        record = json.loads((self.system / 'usr/lib/hao/install.json').read_text())
+        self.assertIn(app_rel, record['kept_native'])
+        self.assertEqual(app_path.read_bytes(), native_bin)
+
+        # mode == "translate" or ARM64-only binary with donor Info.plist must still fail check_bound
+        self.manifest['files'][-1] = dict(pb_entry, mode='translate')
+        self.refused('bound ' + plist_rel + ' differs')
+        self.manifest['files'][-1] = pb_entry
+        app_path.write_bytes(executable(hao_fat.CPU_ARM64, '8' * 32, b'other-arm64'))
+        self.refused('bound ' + plist_rel + ' differs')
+
+
 if __name__ == '__main__':
     unittest.main()

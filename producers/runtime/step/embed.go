@@ -732,6 +732,10 @@ func mappedPair(code, pin, ordinary string) bool {
 // entry's "bound" list says, or that a bound file in SYSTEM has not that hash; "" if all is as listed. Entries that
 // predate the list are accepted only if their stub binds no resource seal.
 func checkBound(system string, e *pyjson.Object, stub []byte) string {
+	return checkBoundFor(system, e, stub, false)
+}
+
+func checkBoundFor(system string, e *pyjson.Object, stub []byte, nativeX86 bool) string {
 	bv, hasBound := e.Get("bound"), e.Has("bound")
 	listed := map[uint32]*pyjson.Object{}
 	if hasBound {
@@ -784,6 +788,12 @@ func checkBound(system string, e *pyjson.Object, stub []byte) string {
 		f, err := inside(system, name, false)
 		if err != nil {
 			return err.Error()
+		}
+		if nativeX86 {
+			if isLink(f) {
+				return fmt.Sprintf("%s is a symbolic link", name)
+			}
+			continue
 		}
 		if !isFile(f) {
 			return fmt.Sprintf("bound %s missing", name)
@@ -935,18 +945,6 @@ func embedPrograms(ctx context.Context, rep *work.Report, system, stageDir strin
 		if err != nil {
 			return o, err
 		}
-		if why := checkBound(system, e, stub); why != "" {
-			o.errMsg = fmt.Sprintf("%s (%s; not embedded)", p, why)
-			return o, nil
-		}
-		if b, ok := get(e, "bound").([]any); ok {
-			for _, x := range b {
-				if bo, ok := x.(*pyjson.Object); ok && bo.Has("file") {
-					o.bound = true // a bundle's main executable: Info.plist and seal bound
-					break
-				}
-			}
-		}
 		result, err := text(e, "result_sha256")
 		if err != nil {
 			return o, err
@@ -956,6 +954,22 @@ func embedPrograms(ctx context.Context, rep *work.Report, system, stageDir strin
 			return o, err
 		}
 		digest := work.SHA256(data)
+		_, hasStub := stubBinding(data, nil)
+		nativeX86 := !translate && digest != result && digest != source && !hasStub && codesig.HasCPU(data, codesig.CPUX8664)
+		if why := checkBoundFor(system, e, stub, nativeX86); why != "" {
+			o.errMsg = fmt.Sprintf("%s (%s; not embedded)", p, why)
+			return o, nil
+		}
+		if !nativeX86 {
+			if b, ok := get(e, "bound").([]any); ok {
+				for _, x := range b {
+					if bo, ok := x.(*pyjson.Object); ok && bo.Has("file") {
+						o.bound = true // a bundle's main executable: Info.plist and seal bound
+						break
+					}
+				}
+			}
+		}
 		if digest == result {
 			o.done, o.already = true, true
 			return o, nil

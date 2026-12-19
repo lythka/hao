@@ -714,7 +714,7 @@ def check_aot_caches(system, errors, gen=None, remove=True):
     return rec
 
 
-def check_bound(system, e, stub):
+def check_bound(system, e, stub, native_x86=False):
     """None if the stub's special slots -1 (Info.plist) and -3 (resource
     seal) are what the manifest entry's "bound" list says and every bound file
     in SYSTEM has that hash, else why not. Entries that predate the list are
@@ -735,6 +735,10 @@ def check_bound(system, e, stub):
             if not b or "section" in b:
                 continue   # nothing bound, or the stub's own carried __info_plist (in result_sha256)
             f = inside(system, b["file"])
+            if native_x86:
+                if os.path.islink(f):
+                    raise Unsafe("%s is a symbolic link" % b["file"])
+                continue
             if not os.path.isfile(f):
                 return "bound %s missing" % b["file"]
             blob = open(f, "rb").read()
@@ -916,13 +920,15 @@ def embed_programs(system, manifest, staged, targets, errors, write=True, sink=N
         targets.append(f)
         translate = e.get("mode") == "translate"
         stub = staged.read(posixpath.join("embed", e["stub"]))
-        why = check_bound(system, e, stub)
+        digest = hashlib.sha256(data).hexdigest()
+        native_x86 = (not translate and digest != e.get("result_sha256") and digest != e.get("source_sha256")
+                      and stub_binding(data) is None and bool(hao_fat.has_cpu(data, hao_fat.CPU_X86_64)))
+        why = check_bound(system, e, stub, native_x86=native_x86)
         if why:
             errors.append(e["path"] + " (" + why + "; not embedded)")
             continue
-        if any("file" in b for b in e.get("bound", [])):
+        if not native_x86 and any("file" in b for b in e.get("bound", [])):
             bound.append(e["path"])   # a bundle's main executable: Info.plist and seal bound
-        digest = hashlib.sha256(data).hexdigest()
         if digest == e["result_sha256"]:
             done.append(e["path"])
             already.append(e["path"])
