@@ -128,18 +128,38 @@ func PlanApply(art, sys, data *os.Root, stageDir string, now func() time.Time) (
 	clean := pyjson.New().Set("removed", removed).Set("preferences", prefs)
 
 	var installed []string
+	var sysRemoved []string
 	for i, e := range entries {
 		o, _ := e.(*pyjson.Object)
-		if o == nil || o.Str("destination") == "" || o.Str("support_package_relative_path") == "" {
+		if o == nil || o.Str("destination") == "" {
 			return nil, fmt.Errorf("the hardware map's entry %d is incomplete", i)
 		}
+		op := o.Str("operation")
 		dest := o.Str("destination")
+		if op == "Remove System Volume" {
+			rel := strings.TrimLeft(path.Clean("/"+dest), "/")
+			if rel == "" || rel == "." {
+				return nil, fmt.Errorf("the hardware map's entry %d is incomplete", i)
+			}
+			if _, lerr := sys.Lstat(rel); lerr == nil {
+				plan.SystemOps = append(plan.SystemOps, producer.HardwareInstallOp{
+					Operation: op,
+					ParentRel: path.Dir(rel),
+					Dest:      dest,
+				})
+				sysRemoved = append(sysRemoved, dest)
+			}
+			continue
+		}
+		if o.Str("support_package_relative_path") == "" {
+			return nil, fmt.Errorf("the hardware map's entry %d is incomplete", i)
+		}
 		parent := path.Dir(path.Clean(strings.TrimLeft(dest, "/")))
 		if st, err := sys.Stat(parent); err != nil || !st.IsDir() {
 			return nil, errors.New("hardware destination parent missing: " + path.Join(sys.Name(), parent))
 		}
 		plan.SystemOps = append(plan.SystemOps, producer.HardwareInstallOp{
-			Operation: o.Str("operation"),
+			Operation: op,
 			SrcRel:    path.Join("payload", o.Str("support_package_relative_path")),
 			ParentRel: parent,
 			Dest:      dest,
@@ -171,10 +191,14 @@ func PlanApply(art, sys, data *os.Root, stageDir string, now func() time.Time) (
 	if err := os.WriteFile(recStage, recBody, 0o644); err != nil {
 		return nil, err
 	}
-	plan.Body = append(pyjson.Dumps(pyjson.New().Set("operation", "apply-oclp-hardware").Set("actual_target", id.json()).
-		Set("donor_policy", profile.Get("donor_policy")).Set("installed", installed).Set("cleanup", clean).
-		Set("rsrrepair_sha256", repairSum).
-		Set("finalization", "REQUIRED: declared donor KDK, final Boot/System KC, Preboot and snapshot stages"), 2, false), '\n')
+	bodyObj := pyjson.New().Set("operation", "apply-oclp-hardware").Set("actual_target", id.json()).
+		Set("donor_policy", profile.Get("donor_policy")).Set("installed", installed)
+	if len(sysRemoved) > 0 {
+		bodyObj.Set("removed", sysRemoved)
+	}
+	bodyObj.Set("cleanup", clean).Set("rsrrepair_sha256", repairSum).
+		Set("finalization", "REQUIRED: declared donor KDK, final Boot/System KC, Preboot and snapshot stages")
+	plan.Body = append(pyjson.Dumps(bodyObj, 2, false), '\n')
 	return plan, nil
 }
 

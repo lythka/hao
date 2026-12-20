@@ -369,6 +369,18 @@ func ApplyHardwarePlan(ctx context.Context, rep *work.Report, art *os.Root, stag
 		if rep != nil {
 			rep.Item(op.Dest)
 		}
+		if op.Operation == "Remove System Volume" {
+			rel := strings.TrimLeft(path.Clean("/"+op.Dest), "/")
+			if _, err := sys.Lstat(rel); err == nil {
+				if err := unlockRoot(sys, rel); err != nil {
+					return err
+				}
+				if err := removeAny(sys, rel); err != nil {
+					return err
+				}
+			}
+			continue
+		}
 		if err := in.entry(op.Operation, op.SrcRel, op.ParentRel); err != nil {
 			return err
 		}

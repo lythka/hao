@@ -23,7 +23,8 @@ Universal-Binaries supplies hardware support, not all Tahoe donors; see
 python3.14 -I release/host-tools/oclp-hardware/oclp-hardware build \
   --psp-root /path/to/expanded-support \
   --psp-archive /path/to/Universal-Binaries.dmg \
-  --rsr-repair /path/to/RSRRepair --out /path/to/new-hardware-artifact
+  --rsr-repair /path/to/RSRRepair --out /path/to/new-hardware-artifact \
+  [--profile release/host-tools/oclp-hardware/profiles/mbp92.json]
 ```
 
 The artifact holds the selected files, an install map, its own installer and a
@@ -44,9 +45,12 @@ and snapshots are left to the image build.
 ## How it works
 
 `profiles/mbp92.json` lists the nine OCLP patch sets selected for MacBookPro9,2 and
-their file operations in order. `lib/` holds OCLP's own volume and file-operation
-code, ported with local imports (`provenance.json` names the upstream files and
-their hashes). Another model or support package needs its own reviewed profile.
+their file operations in order (`--profile` selects another model's reviewed map under
+`profiles/<target>.json`, and `release/make-on-mac` routes `assembly["inputs"]["hardware"]`
+automatically). Entries with `"operation": "Remove System Volume"` delete incompatible stock
+bundles on the offline System volume (reporting `removed` only when at least one target
+existed). `lib/` holds OCLP's own volume and file-operation code, ported with local imports
+(`provenance.json` names the upstream files and their hashes).
 
 ## Model table (models.json)
 

@@ -98,8 +98,14 @@ def apply(artifact, system, data, owner='root:wheel'):
     helpers['subprocess_wrapper'].owner = owner
     clean = cleanup(system, data)
     installed = []
+    removed = []
     for entry in profile['entries']:
         destination = system/entry['destination'].lstrip('/')
+        if entry['operation'] == 'Remove System Volume':
+            if destination.exists() or destination.is_symlink():
+                helpers['remove_file'](str(destination.parent), destination.name)
+                removed.append(entry['destination'])
+            continue
         # Unlike OCLP's silent skip, a missing GG parent is an unapplied map entry.
         if not destination.parent.is_dir():
             raise FileNotFoundError('hardware destination parent missing: '+str(destination.parent))
@@ -122,5 +128,5 @@ def apply(artifact, system, data, owner='root:wheel'):
     path.chmod(0o644)
     subprocess.run(['/usr/sbin/chown', owner, str(path)], check=True)
     return dict(operation='apply-oclp-hardware', actual_target=identity, donor_policy=profile['donor_policy'],
-                installed=installed, cleanup=clean, rsrrepair_sha256=hashlib.sha256(repair.read_bytes()).hexdigest(),
+                installed=installed, **({'removed': removed} if removed else {}), cleanup=clean, rsrrepair_sha256=hashlib.sha256(repair.read_bytes()).hexdigest(),
                 finalization='REQUIRED: declared donor KDK, final Boot/System KC, Preboot and snapshot stages')

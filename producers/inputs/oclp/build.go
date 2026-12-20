@@ -29,7 +29,8 @@ type profile struct {
 	Image        string          `json:"psp_sha256"`
 	Policy       json.RawMessage `json:"donor_policy"`
 	Entries      []struct {
-		Path string `json:"support_package_relative_path"`
+		Operation string `json:"operation"`
+		Path      string `json:"support_package_relative_path"`
 	} `json:"entries"`
 }
 
@@ -57,6 +58,9 @@ func readProfile(file string) (*profile, error) {
 func (p *profile) selected() []string {
 	var out []string
 	for _, e := range p.Entries {
+		if e.Path == "" && e.Operation == "Remove System Volume" {
+			continue
+		}
 		out = append(out, e.Path)
 	}
 	slices.Sort(out)

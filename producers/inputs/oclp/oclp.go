@@ -39,6 +39,7 @@ type Config struct {
 	Work      string // a folder of this user's on the row's volume; the row's size is used there until it is checked
 	Commit    string // hao's commit, for the row's record
 	Profile   string // hardware profile name under release/host-tools/oclp-hardware/profiles/<Profile>.json (defaults to "mbp92")
+	RowName   string // target row name in Store (defaults to Row = "oclp_hardware")
 
 	mounted func(ctx context.Context, rep *work.Report, dir, image string, fn func(*os.Root) error, options ...string) error // a test gives a folder
 	staged  func(artifact.RowHandle)                                                                                         // and looks at the row before it is checked
@@ -85,8 +86,12 @@ func Make(ctx context.Context, rep *work.Report, c Config) (err error) {
 	}
 	defer wrapErr(ctx, &err)
 	var ok bool
-	if m.row, ok = c.Store.Find(Row); !ok || len(m.row.SHA256()) != 64 {
-		return fmt.Errorf("hao's files have no checksum for %s", Row)
+	rowName := c.RowName
+	if rowName == "" {
+		rowName = Row
+	}
+	if m.row, ok = c.Store.Find(rowName); !ok || len(m.row.SHA256()) != 64 {
+		return fmt.Errorf("hao's files have no checksum for %s", rowName)
 	}
 	if ok, err := m.kept(ctx); ok || err != nil {
 		return err

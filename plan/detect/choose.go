@@ -117,7 +117,7 @@ func (t *Tree) choose(ctx context.Context, h engine.Host, releasePath, kind, nam
 	}
 	if a.assembly == "" {
 		if a.image == "" {
-			a.assembly = str(get(rel, "assembly"))
+			a.assembly = t.releaseAssemblyForTarget(rel, a)
 		} else {
 			entry, ok := get(get(rel, "profiles"), a.image).(*pyjson.Object)
 			if !ok {
@@ -176,6 +176,35 @@ func (t *Tree) choose(ctx context.Context, h engine.Host, releasePath, kind, nam
 	out.Target = resolved(asm.targetFile)
 	out.Set = resolved(t.rec.SetPath(asm.set))
 	return out, nil
+}
+
+func (t *Tree) releaseAssemblyForTarget(rel *pyjson.Object, a *answer) string {
+	top := str(get(rel, "assembly"))
+	target := ""
+	if a != nil && a.mac != nil {
+		target = a.mac.Target
+	}
+	if target == "" || t.genericTarget(target) {
+		return top
+	}
+	if top != "" {
+		asmPath := filepath.Join(t.assemblies(), top+".json")
+		if !isFile(asmPath) {
+			return top
+		}
+		if doc, err := readObject(asmPath); err == nil && str(get(doc, "target")) == target {
+			return top
+		}
+	}
+	if profiles, ok := get(rel, "profiles").(*pyjson.Object); ok {
+		for k, v := range profiles.All() {
+			if str(get(v, "target")) == target {
+				a.releaseProfile = k
+				return str(get(v, "assembly"))
+			}
+		}
+	}
+	return top
 }
 
 // resolved is PATH without links, as far as it exists.

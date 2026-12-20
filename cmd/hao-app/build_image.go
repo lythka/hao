@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -40,7 +41,7 @@ func (f *flags) buildImageCommand() *cobra.Command {
 			}
 			defer a.close()
 
-			mac := chooseImageMac(a.maker.Macs(), model, profile, target)
+			mac := chooseImageMacInTree(a.maker.hao.Top, a.maker.Macs(), model, profile, target)
 			if mac.Model == "" {
 				exitCode = exitUsage
 				return errors.New("say which Mac the image is for with --model, --profile, or --target (e.g. --model MacBookPro9,2 or --profile generic)")
@@ -90,7 +91,7 @@ func (f *flags) buildImageCommand() *cobra.Command {
 	fl.StringVar(&name, "name", "", "bundle folder name (default generated from model and build)")
 	fl.StringVar(&model, "model", "", "Mac model identifier (e.g. MacBookPro9,2)")
 	fl.StringVar(&profile, "profile", "", "image profile name (e.g. generic)")
-	fl.StringVar(&target, "target", "", "target shorthand (mbp92 or generic)")
+	fl.StringVar(&target, "target", "", "target shorthand (e.g. mbp92, mbp82, or generic)")
 	fl.StringVar(&toDir, "to", "", "folder where the bundle is created (default: hao-images in your home folder)")
 	fl.StringVar(&kitDir, "kit", "", "pre-staged kit folder (skips downloads and kit staging)")
 	fl.StringVar(&volgroup, "volgroup", "", "path to volgroup helper")
@@ -104,14 +105,25 @@ func (f *flags) buildImageCommand() *cobra.Command {
 }
 
 func chooseImageMac(choices []engine.Choice, model, profile, target string) engine.Choice {
+	return chooseImageMacInTree("", choices, model, profile, target)
+}
+
+func chooseImageMacInTree(top string, choices []engine.Choice, model, profile, target string) engine.Choice {
 	if target != "" && model == "" && profile == "" {
-		switch strings.ToLower(target) {
+		low := strings.ToLower(target)
+		switch low {
 		case "generic":
 			profile = "generic"
 		case "mbp92":
 			model = "MacBookPro9,2"
 		default:
-			model = target
+			if resolvedModel, isGeneric := lookupTargetShorthand(top, low); isGeneric {
+				profile = low
+			} else if resolvedModel != "" {
+				model = resolvedModel
+			} else {
+				model = target
+			}
 		}
 	}
 	if profile != "" {
@@ -126,6 +138,24 @@ func chooseImageMac(choices []engine.Choice, model, profile, target string) engi
 		}
 	}
 	return engine.Choice{Kind: "other", Model: model, Label: model}
+}
+
+func lookupTargetShorthand(top, target string) (model string, generic bool) {
+	if top == "" || target == "" || strings.ContainsAny(target, "/\\") || target == "." || target == ".." {
+		return "", false
+	}
+	raw, err := os.ReadFile(filepath.Join(top, "release", "targets", target+".json"))
+	if err != nil {
+		return "", false
+	}
+	var doc struct {
+		Model   string `json:"model"`
+		Generic bool   `json:"generic"`
+	}
+	if json.Unmarshal(raw, &doc) != nil {
+		return "", false
+	}
+	return doc.Model, doc.Generic
 }
 
 // buildFromCheckout builds ASSEMBLY from the checkout TOP's own files: no release, no download (installer.CheckoutOrder).
