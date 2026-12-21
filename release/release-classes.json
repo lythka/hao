@@ -164,7 +164,10 @@
   },
   "live_text_framework": {
    "class": "ours",
-   "inputs": ["shader_repair"], "publish": "tar",
+   "inputs": [
+    "shader_repair"
+   ],
+   "publish": "tar",
    "include": [
     "build.json",
     "original/libhelloblur.dylib",
@@ -329,7 +332,12 @@
    "class": "ours",
    "publish": "file",
    "producer": "release/efi-record make",
-   "inputs": ["oclp_source", "opencore_release", "ocbinarydata_hfsplus", "virtualsmc_release"],
+   "inputs": [
+    "oclp_source",
+    "opencore_release",
+    "ocbinarydata_hfsplus",
+    "virtualsmc_release"
+   ],
    "reason": "OpenCore file lists and OCLP-generated configuration. Binary files are taken from their pinned archives. The OCLP licence accompanies the record."
   },
   "efi_record_license": {
@@ -474,7 +482,11 @@
    "name": "InstallAssistant-25G342.pkg",
    "url": "https://swcdn.apple.com/content/downloads/02/21/142-54128-A_OWMUBNYT6S/xlorkwl2msc8dgn34ayr8dk2jm8xka68z3/InstallAssistant.pkg",
    "sha256": "3d9551b7a18c1fa2f86e7002a132ec3db34d7915fa842cb1e890480b51be4ef3",
-   "contains": {"name": "SharedSupport.dmg", "sha256": "c621a5067b95395910c78ec47075dd00cf50849d763bff93e0da9c72b4cc7001", "size": 18370927876},
+   "contains": {
+    "name": "SharedSupport.dmg",
+    "sha256": "c621a5067b95395910c78ec47075dd00cf50849d763bff93e0da9c72b4cc7001",
+    "size": 18370927876
+   },
    "reason": "Apple's macOS 26.7.3 (25G342) InstallAssistant.pkg, catalog product 142-54128 (Apple's software update catalog; size checked)"
   },
   "kdk": {
@@ -733,7 +745,7 @@
    },
    "source": "../hao-runtime-26B131-c5d051000ed2-public.tar.gz",
    "source_sha256": "d0e76f902d8f95fe029a4b3d3dca9ef4a010276b48dd5bccc7f6ef7e577f8e40",
-   "reason": "The c5d0510 runtime public archive for the E3E1E2C9 cache. Apple-derived stubs and dyld are completed on the user’s Mac; AOT files are generated after boot.",
+   "reason": "The c5d0510 runtime public archive for the E3E1E2C9 cache. Apple-derived stubs and dyld are completed on the user\u2019s Mac; AOT files are generated after boot.",
    "made_on_mac_files": [
     {
      "path": "payload/embed/stubs",
@@ -945,6 +957,45 @@
    "publish": "file",
    "producer": "release/build/build witness-template",
    "reason": "JSON relocation template (witness-template.json) describing where the linked witness runtime object holds code and data addresses. No Apple binaries."
+  },
+  "oclp_hardware_mbp82": {
+   "class": "made-on-mac",
+   "producer": "release/host-tools/oclp-hardware (OCLP at the assembly's commit)",
+   "inputs": [
+    "psp_2.0.5",
+    "oclp_source"
+   ],
+   "reason": "OCLP hardware overlay for MacBookPro8,2 extracted from PatcherSupportPkg 2.0.5 using release/host-tools/oclp-hardware/profiles/mbp82.json"
+  },
+  "bk_touch_stub": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build bk-touch-stub",
+   "reason": "x86_64 BKTouchDeliveryObservation IPC stub compiled from intel/display/bk-touch-stub/bk_touch_stub.m, ad-hoc signed"
+  },
+  "nonmetal_hello_fix": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build nonmetal-hello-fix",
+   "reason": "x86_64 CoreGraphics SASCursiveTextPath fallback compiled from intel/display/nonmetal-hello-fix/NonMetalHelloFix.m, ad-hoc signed"
+  },
+  "nonmetal_quartzcore": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build nonmetal-quartzcore",
+   "reason": "x86_64 QuartzCore compatibility wrapper compiled from intel/display/nonmetal-quartzcore/quartzcore_shim.c, ad-hoc signed"
+  },
+  "nonmetal_skylight": {
+   "class": "ours",
+   "publish": "file",
+   "producer": "release/build/build nonmetal-skylight",
+   "reason": "x86_64 SkyLight compatibility wrapper compiled from intel/display/nonmetal-skylight/skylight_shim.c, ad-hoc signed"
+  },
+  "nonmetal_accel_fix": {
+   "class": "ours",
+   "publish": "tar",
+   "producer": "release/build/build nonmetal-accel-fix",
+   "reason": "NonMetalAccelFix.kext v1.0.14 Lilu plugin compiled from intel/kernel/nonmetal-accel-fix"
   }
  }
 }

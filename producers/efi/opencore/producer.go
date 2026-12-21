@@ -76,11 +76,14 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 			Pure:         true,
 			Reads:        []string{"system", "esp", "recipe"},
 			Writes:       []string{"esp"},
-			PostRecipes:  []string{"opencore-mbp92"},
-			StageRecipes: []string{"opencore-mbp92"},
+			PostRecipes:  []string{"opencore-mbp92", "opencore-mbp82"},
+			StageRecipes: []string{"opencore-mbp92", "opencore-mbp82"},
 			StageAssets: map[string][]producer.StageAsset{
 				"opencore-mbp92": {
 					{Src: "internal/install/efi/opencore/data/early-kexts.txt", Dst: "src/early-kexts.txt"},
+				},
+				"opencore-mbp82": {
+					{Src: "internal/install/efi/opencore/data/early-kexts-mbp82.txt", Dst: "src/early-kexts.txt"},
 				},
 			},
 		}, func(_ context.Context, req producer.Request) (producer.Result, error) {
@@ -101,9 +104,40 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 				return producer.Result{}, err
 			}
 			defer stageRoot.Close()
+			patchName := "opencore-mbp92"
+			gpuMode := ""
+			if s, ok := req.Settings.(producer.OpenCoreEarlyKextsSettings); ok {
+				if s.Recipe != "" {
+					patchName = s.Recipe
+				}
+				gpuMode = s.GPUMode
+			}
 			kextDirs, err := earlyKextsTo(sysView.Root(), espView.Root(), stageRoot, roots)
 			if err != nil {
 				return producer.Result{}, err
+			}
+			if patchName == "opencore-mbp82" && gpuMode != "" {
+				curCfg, rerr := stageRoot.ReadFile(Config)
+				if rerr != nil {
+					return producer.Result{}, rerr
+				}
+				updCfg, gerr := applyMBP82GPUMode(curCfg, gpuMode)
+				if gerr != nil {
+					return producer.Result{}, gerr
+				}
+				if werr := stageRoot.WriteFile(Config, updCfg, 0o644); werr != nil {
+					return producer.Result{}, werr
+				}
+				if gpuMode == "igpu" {
+					blockerRel := igpuDemuxBlockerDir + "/Contents/Info.plist"
+					if merr := stageRoot.MkdirAll(path.Dir(blockerRel), 0o755); merr != nil {
+						return producer.Result{}, merr
+					}
+					if berr := stageRoot.WriteFile(blockerRel, []byte(igpuDemuxBlockerPlistXML), 0o644); berr != nil {
+						return producer.Result{}, berr
+					}
+					kextDirs = append(kextDirs, igpuDemuxBlockerDir)
+				}
 			}
 			var arts []artifact.Artifact
 			var entries []delta.Entry
@@ -130,7 +164,7 @@ func Producers(stampFn func(kc, exe []byte, kext string) ([]byte, string, error)
 					Digest: dig, Size: int64(len(raw)), Path: rel,
 				})
 				entries = append(entries, delta.Entry{
-					Path: rel, Verb: verb, Kind: delta.KindFile, Patch: "opencore-mbp92",
+					Path: rel, Verb: verb, Kind: delta.KindFile, Patch: patchName,
 					Status: delta.StatusTested, Reason: "early Tahoe display/network kexts and OpenCore config",
 					StockSHA256: stockSHA, SHA256: string(dig), Size: int64(len(raw)), Mode: "0644", Ops: ops,
 				})

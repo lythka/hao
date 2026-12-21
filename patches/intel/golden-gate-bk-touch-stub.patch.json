@@ -1,0 +1,103 @@
+{
+  "schema": 3,
+  "id": "golden-gate-bk-touch-stub",
+  "version": 1,
+  "summary": "Provides the BKTouchDeliveryObservation BSServiceConnectionListener IPC stub inside WindowServer so macOS 27 ExtensionKit settings panes stay connected on Tahoe 26 non-Metal WindowServer.",
+  "status": "tested",
+  "pack": "nonmetal-common",
+  "stage": "oclp-hook",
+  "after": [
+    {
+      "patch": "golden-gate-windowserver-filter",
+      "reason": "Chains libbk_touch_stub.dylib onto usr/lib/windowserver_filter.dylib after it is installed"
+    }
+  ],
+  "order_group": "image",
+  "order_rank": 172,
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row bk_touch_stub present"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-bk-touch-stub"
+  ],
+  "requires": {
+    "os": "any",
+    "donor": "any",
+    "cpu": "any",
+    "gpu": [
+      "intel-snb",
+      "amd-terascale"
+    ],
+    "firmware": "any"
+  },
+  "inputs": [
+    "bk_touch_stub"
+  ],
+  "install": [
+    {
+      "to": "usr/lib/libbk_touch_stub.dylib",
+      "from": "artifact:bk_touch_stub",
+      "origin": {
+        "kind": "hao",
+        "row": "bk_touch_stub",
+        "note": "BKTouchDeliveryObservation IPC stub compiled from intel/display/bk-touch-stub/bk_touch_stub.m"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    }
+  ],
+  "edit": [
+    {
+      "path": "usr/lib/windowserver_filter.dylib",
+      "arch": "x86_64",
+      "origin": {
+        "kind": "hao",
+        "row": "windowserver_filter_shim",
+        "note": "chains libbk_touch_stub.dylib onto windowserver_filter.dylib loaded by dss_shim.dylib"
+      },
+      "ops": [
+        {
+          "id": "load-bk-touch-stub",
+          "op": "macho.add-dylib",
+          "args": {
+            "path": "/usr/lib/libbk_touch_stub.dylib",
+            "weak": false,
+            "timestamp": 2,
+            "current_version": 65536,
+            "compat_version": 65536
+          },
+          "reason": "WindowServer loads BKTouchDeliveryObservation IPC stub via windowserver_filter.dylib so macOS 27 ExtensionKit panes stay connected under Tahoe 26 WindowServer"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "preserve": [
+          "identifier",
+          "entitlements",
+          "flags",
+          "runtime"
+        ]
+      },
+      "holds": "ours",
+      "install": {
+        "mode": "0755",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    }
+  ]
+}

@@ -365,11 +365,38 @@ func ApplyHardwarePlan(ctx context.Context, rep *work.Report, art *os.Root, stag
 	if rep != nil {
 		in.count = rep.Add
 	}
+	mergedMojaveOpenGL := false
 	for _, op := range plan.SystemOps {
 		if rep != nil {
 			rep.Item(op.Dest)
 		}
+		if op.Operation == "Remove System Volume" {
+			rel := strings.TrimLeft(path.Clean("/"+op.Dest), "/")
+			if _, err := sys.Lstat(rel); err == nil {
+				if err := unlockRoot(sys, rel); err != nil {
+					return err
+				}
+				if err := removeAny(sys, rel); err != nil {
+					return err
+				}
+			}
+			continue
+		}
 		if err := in.entry(op.Operation, op.SrcRel, op.ParentRel); err != nil {
+			return err
+		}
+		if path.Clean("/"+op.Dest) == "/System/Library/Frameworks/OpenGL.framework" &&
+			strings.HasPrefix(op.SrcRel, "payload/10.14.") {
+			mergedMojaveOpenGL = true
+		}
+	}
+	if mergedMojaveOpenGL {
+		if err := routeNonMetalGLVMPlugin(ctx, sys, uid, gid, in.count); err != nil {
+			return err
+		}
+	}
+	for _, rb := range plan.SymbolRebinds {
+		if err := applySymbolRebind(sys, uid, gid, rb); err != nil {
 			return err
 		}
 	}
@@ -683,4 +710,57 @@ func (in *hwInstaller) installRepair(data *os.Root, srcRel, dstRel string) error
 		}
 	}
 	return dataIn.own(dstRel, false)
+}
+
+
+// routeNonMetalGLVMPlugin routes OpenGL.framework's libGLVMPlugin.dylib to Tahoe's platform-signed
+// libGLVMPlugin32023.dylib when Mojave 10.14.x OpenGL.framework is merged onto Darwin 27 so CVMCompiler
+// compiles legacy non-Metal GL shaders (HD 3000 / TeraScale 2) against Tahoe's LLVM 32023 bitcode.
+func routeNonMetalGLVMPlugin(ctx context.Context, sys *os.Root, uid, gid int, count func(int64)) error {
+	const (
+		libsDir = "System/Library/Frameworks/OpenGL.framework/Versions/A/Libraries"
+		srcRel  = libsDir + "/libGLVMPlugin32023.dylib"
+		dstRel  = libsDir + "/libGLVMPlugin.dylib"
+	)
+	st, err := sys.Lstat(srcRel)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !st.Mode().IsRegular() {
+		return nil
+	}
+	r, err := openPlainFile(sys, srcRel)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	if _, err := sys.Lstat(dstRel); err == nil {
+		if err := unlockRoot(sys, dstRel); err != nil {
+			return err
+		}
+	}
+	tmp := libsDir + "/.libGLVMPlugin.dylib.hao"
+	_ = sys.Remove(tmp)
+	w, err := sys.OpenFile(tmp, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	_, _, err = work.CopyHash(ctx, w, r, count)
+	if err == nil {
+		err = copyXattrs(r, w)
+	}
+	if err = errors.Join(err, w.Close()); err != nil {
+		return errors.Join(err, sys.Remove(tmp))
+	}
+	err = errors.Join(sys.Chmod(tmp, 0o755), sys.Chown(tmp, uid, gid), sys.Chtimes(tmp, st.ModTime(), st.ModTime()))
+	if err == nil {
+		err = sys.Rename(tmp, dstRel)
+	}
+	if err != nil {
+		return errors.Join(err, sys.Remove(tmp))
+	}
+	return nil
 }

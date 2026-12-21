@@ -1,0 +1,6 @@
+{
+ "comment": "mbp82-26B131: macOS 27.2.1 (26B131) non-Metal image for MacBookPro8,2 (Sandy Bridge HD 3000 + TeraScale 2).",
+ "target": "mbp82",
+ "recipes": [],
+ "release": false
+}

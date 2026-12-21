@@ -106,13 +106,13 @@ func TestEFIOpenCoreBaseAndDeclarativeConfigDelta(t *testing.T) {
 	ledger.AttachStock(stock)
 
 	src := schema3.MapSource{
-		"opencore:X64/EFI/BOOT/BOOTx64.efi":              []byte("BOOTX64-EFI"),
-		"opencore:X64/EFI/OC/OpenCore.efi":               []byte("OPENCORE-EFI"),
-		"opencore:X64/EFI/OC/Drivers/OpenRuntime.efi":    []byte("OPENRUNTIME-EFI"),
-		"opencore:X64/EFI/OC/Drivers/OpenHfsPlus.efi":    []byte("OPENHFSPLUS-EFI"),
-		"opencore:base/config.plist":                     []byte(baselineOpenCoreConfig),
+		"opencore:X64/EFI/BOOT/BOOTx64.efi":                      []byte("BOOTX64-EFI"),
+		"opencore:X64/EFI/OC/OpenCore.efi":                       []byte("OPENCORE-EFI"),
+		"opencore:X64/EFI/OC/Drivers/OpenRuntime.efi":            []byte("OPENRUNTIME-EFI"),
+		"opencore:X64/EFI/OC/Drivers/OpenHfsPlus.efi":            []byte("OPENHFSPLUS-EFI"),
+		"opencore:base/config.plist":                             []byte(baselineOpenCoreConfig),
 		"generated:hao-opencore/EFI/OC/Kexts/IntelCommpage.kext": []byte("IC-KEXT"),
-		"artifact:hao_runtime":                           []byte("HAOEXEC-KEXT"),
+		"artifact:hao_runtime":                                   []byte("HAOEXEC-KEXT"),
 	}
 
 	// 1. Apply opencore-base onto empty stock ESP.
@@ -176,8 +176,8 @@ func TestAllSchema3PatchesParityAndPlan(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Discover(%s): %v", patchesDir, err)
 	}
-	if len(all) != 66 {
-		t.Fatalf("expected 66 schema 3 patches, got %d", len(all))
+	if len(all) != 73 {
+		t.Fatalf("expected 73 schema 3 patches, got %d", len(all))
 	}
 
 	byID := make(map[string]*schema3.Patch, len(all))

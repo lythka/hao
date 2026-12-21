@@ -1,0 +1,118 @@
+{
+  "schema": 3,
+  "id": "golden-gate-nonmetal-quartzcore",
+  "version": 1,
+  "summary": "Stages Tahoe 26 QuartzCore as QuartzCor2, installs the macOS 27 non-Metal QuartzCore compatibility wrapper, and co-locates Seatbelt-safe libNonMetalHelloFix.dylib for Setup Assistant.",
+  "status": "tested",
+  "pack": "nonmetal-common",
+  "stage": "oclp-hook",
+  "after": [
+    {
+      "patch": "golden-gate-userspace",
+      "reason": "Installs non-Metal QuartzCore wrapper after base Golden Gate userspace setup"
+    }
+  ],
+  "order_group": "image",
+  "order_rank": 174,
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row nonmetal_quartzcore present"
+    },
+    {
+      "kind": "inventory",
+      "detail": "verified input row nonmetal_hello_fix present"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-nonmetal-quartzcore"
+  ],
+  "requires": {
+    "os": "any",
+    "donor": "any",
+    "cpu": "any",
+    "gpu": [
+      "intel-snb",
+      "amd-terascale"
+    ],
+    "firmware": "any"
+  },
+  "inputs": [
+    "nonmetal_quartzcore",
+    "nonmetal_hello_fix"
+  ],
+  "install": [
+    {
+      "to": "System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore",
+      "from": "artifact:nonmetal_quartzcore",
+      "origin": {
+        "kind": "hao",
+        "row": "nonmetal_quartzcore",
+        "note": "re-exports Tahoe 26 QuartzCor2, supplies 13 macOS 27 C/constant exports plus 14 dynamic Obj-C methods, and lazily dlopens libNonMetalHelloFix.dylib in Language Chooser and Setup Assistant"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    },
+    {
+      "to": "System/Library/Frameworks/QuartzCore.framework/Versions/A/libNonMetalHelloFix.dylib",
+      "from": "artifact:nonmetal_hello_fix",
+      "origin": {
+        "kind": "hao",
+        "row": "nonmetal_hello_fix",
+        "note": "CoreGraphics SASCursiveTextPath fallback for non-Metal Language Chooser and Setup Assistant, co-located in QuartzCore.framework/Versions/A for Seatbelt compatibility"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    }
+  ],
+  "edit": [
+    {
+      "path": "System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCor2",
+      "arch": "x86_64",
+      "input_from": "tahoe:System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore",
+      "origin": {
+        "kind": "tahoe",
+        "name": "Tahoe 26 QuartzCore x86_64 donor framework"
+      },
+      "ops": [
+        {
+          "id": "install-name-quartzcor2",
+          "op": "macho.set-install-name",
+          "args": {
+            "path": "/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCor2"
+          },
+          "reason": "The macOS 27 non-Metal QuartzCore compatibility wrapper installed at the framework's canonical path re-exports this Tahoe donor copy under QuartzCor2"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "preserve": [
+          "identifier",
+          "entitlements",
+          "flags",
+          "runtime"
+        ]
+      },
+      "holds": "ours",
+      "install": {
+        "mode": "0755",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    }
+  ]
+}

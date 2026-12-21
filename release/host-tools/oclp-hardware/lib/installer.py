@@ -9,6 +9,7 @@ import re
 import runpy
 import shutil
 import stat
+import struct
 import subprocess
 
 NONMETAL_KEYS = ['Moraea_DarkMenuBar', 'Moraea_BlurBeta', 'Moraea.EnableSpinHack', 'Amy.MenuBar2Beta',
@@ -85,6 +86,105 @@ def target_identity(system):
                 kernel_sha256=hashlib.sha256(kernel.read_bytes()).hexdigest())
 
 
+
+def rebind_macho_symbol(raw, old_sym, new_sym):
+    """Rebind an undefined LC_SYMTAB symbol in a 64-bit x86_64 MH_KEXT_BUNDLE Mach-O."""
+    data = bytearray(raw)
+    if len(data) < 32:
+        raise ValueError('Mach-O kext binary is truncated')
+    magic, _cpu, _sub, filetype, ncmds, sizeofcmds, _flags, _res = struct.unpack_from('<8I', data, 0)
+    if magic != 0xFEEDFACF or filetype != 11:
+        raise ValueError(f'expected 64-bit MH_KEXT_BUNDLE Mach-O, got magic={hex(magic)} filetype={filetype}')
+    pos = 32
+    linkedit_pos = symtab_pos = cs_pos = None
+    cs_cmdsize = cs_dataoff = None
+    for idx in range(ncmds):
+        cmd, cmdsize = struct.unpack_from('<II', data, pos)
+        if cmd == 0x19:
+            if data[pos + 8 : pos + 24].split(b'\x00', 1)[0] == b'__LINKEDIT':
+                linkedit_pos = pos
+        elif cmd == 0x2:
+            symtab_pos = pos
+        elif cmd == 0x1D:
+            if idx != ncmds - 1:
+                raise ValueError('LC_CODE_SIGNATURE is not the final load command')
+            cs_pos, cs_cmdsize = pos, cmdsize
+            cs_dataoff, _ = struct.unpack_from('<II', data, pos + 8)
+        pos += cmdsize
+    if linkedit_pos is None or symtab_pos is None:
+        raise ValueError('Mach-O kext missing __LINKEDIT or LC_SYMTAB')
+    symoff, nsyms, stroff, strsize = struct.unpack_from('<4I', data, symtab_pos + 8)
+    old_bytes = old_sym.encode('ascii')
+    new_bytes = new_sym.encode('ascii')
+    matches = []
+    already = 0
+    for i in range(nsyms):
+        ent_off = symoff + i * 16
+        n_strx, n_type, _n_sect, _n_desc, _n_value = struct.unpack_from('<IBBHQ', data, ent_off)
+        if (n_type & 0x0E) == 0 and 0 < n_strx < strsize:
+            end = data.index(b'\x00', stroff + n_strx)
+            name = bytes(data[stroff + n_strx : end])
+            if name == old_bytes:
+                matches.append(ent_off)
+            elif name == new_bytes:
+                already += 1
+    if not matches:
+        if already:
+            return bytes(data), 'already-rebound'
+        raise ValueError(f'undefined symbol {old_sym!r} not found in Mach-O symbol table')
+    if cs_pos is not None:
+        if cs_dataoff < stroff + strsize:
+            raise ValueError(f'LC_CODE_SIGNATURE ({cs_dataoff}) overlaps LC_SYMTAB string table ({stroff + strsize})')
+        data[cs_pos : cs_pos + cs_cmdsize] = b'\x00' * cs_cmdsize
+        ncmds -= 1
+        sizeofcmds -= cs_cmdsize
+        struct.pack_into('<II', data, 16, ncmds, sizeofcmds)
+        del data[cs_dataoff:]
+    elif stroff + strsize != len(data):
+        raise ValueError(f'LC_SYMTAB string table ({stroff + strsize}) does not end at EOF ({len(data)})')
+    new_strx = len(data) - stroff
+    raw_new = new_bytes + b'\x00'
+    pad = b'\x00' * ((16 - (len(data) + len(raw_new)) % 16) % 16)
+    data.extend(raw_new + pad)
+    for ent_off in matches:
+        struct.pack_into('<I', data, ent_off, new_strx)
+    struct.pack_into('<I', data, symtab_pos + 20, len(data) - stroff)
+    le_fileoff = struct.unpack_from('<Q', data, linkedit_pos + 40)[0]
+    new_le_filesize = len(data) - le_fileoff
+    new_le_vmsize = (new_le_filesize + 0xFFF) & ~0xFFF
+    struct.pack_into('<Q', data, linkedit_pos + 32, new_le_vmsize)
+    struct.pack_into('<Q', data, linkedit_pos + 48, new_le_filesize)
+    return bytes(data), 'rebound'
+
+
+def rebind_kext_symbol(bundle, executable_rel, old_sym, new_sym, owner='root:wheel'):
+    """Apply an in-place undefined-symbol rebind to an installed kext bundle and ad-hoc re-sign it."""
+    bundle = Path(bundle)
+    exe = bundle / executable_rel
+    if not exe.is_file():
+        raise FileNotFoundError(f'kext executable missing for symbol rebind: {exe}')
+    updated, status = rebind_macho_symbol(exe.read_bytes(), old_sym, new_sym)
+    if status == 'rebound':
+        mode = stat.S_IMODE(exe.stat().st_mode)
+        exe.write_bytes(updated)
+        exe.chmod(mode)
+        sig_dir = bundle / 'Contents/_CodeSignature'
+        if sig_dir.exists():
+            remove(sig_dir)
+        info_plist = bundle / 'Contents/Info.plist'
+        sign_cmd = ['/usr/bin/codesign', '-f', '-s', '-']
+        if info_plist.is_file():
+            bid = plistlib.loads(info_plist.read_bytes()).get('CFBundleIdentifier')
+            if bid:
+                sign_cmd.extend(['-i', bid])
+            sign_cmd.append(str(bundle))
+        else:
+            sign_cmd.append(str(exe))
+        subprocess.run(sign_cmd, check=True)
+        subprocess.run(['/usr/sbin/chown', '-R', owner, str(bundle)], check=True)
+    return status
+
+
 def apply(artifact, system, data, owner='root:wheel'):
     artifact, system, data = (Path(path).resolve() for path in (artifact, system, data))
     if system == Path('/') or data == Path('/'):
@@ -98,14 +198,26 @@ def apply(artifact, system, data, owner='root:wheel'):
     helpers['subprocess_wrapper'].owner = owner
     clean = cleanup(system, data)
     installed = []
+    removed = []
     for entry in profile['entries']:
         destination = system/entry['destination'].lstrip('/')
+        if entry['operation'] == 'Remove System Volume':
+            if destination.exists() or destination.is_symlink():
+                helpers['remove_file'](str(destination.parent), destination.name)
+                removed.append(entry['destination'])
+            continue
         # Unlike OCLP's silent skip, a missing GG parent is an unapplied map entry.
         if not destination.parent.is_dir():
             raise FileNotFoundError('hardware destination parent missing: '+str(destination.parent))
         source = artifact/'payload'/entry['support_package_relative_path']
         helpers['install_new_file'](str(source.parent), str(destination.parent), source.name, entry['operation'])
         installed.append(entry['destination'])
+    rebound = []
+    for spec in profile.get('symbol_rebinds', ()):
+        bundle = system/spec['bundle'].lstrip('/')
+        status = rebind_kext_symbol(bundle, spec['executable'], spec['from'], spec['to'], owner=owner)
+        rebound.append(dict(bundle=spec['bundle'], executable=spec['executable'],
+                            old=spec['from'], new=spec['to'], status=status))
     repair = data/'private/etc/rc.server'
     repair.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
     subprocess.run(['ditto', str(artifact/'payload/RSRRepair'), str(repair)], check=True)
@@ -122,5 +234,5 @@ def apply(artifact, system, data, owner='root:wheel'):
     path.chmod(0o644)
     subprocess.run(['/usr/sbin/chown', owner, str(path)], check=True)
     return dict(operation='apply-oclp-hardware', actual_target=identity, donor_policy=profile['donor_policy'],
-                installed=installed, cleanup=clean, rsrrepair_sha256=hashlib.sha256(repair.read_bytes()).hexdigest(),
+                installed=installed, **({'removed': removed} if removed else {}), **({'rebound': rebound} if rebound else {}), cleanup=clean, rsrrepair_sha256=hashlib.sha256(repair.read_bytes()).hexdigest(),
                 finalization='REQUIRED: declared donor KDK, final Boot/System KC, Preboot and snapshot stages')

@@ -29,7 +29,9 @@ type profile struct {
 	Image        string          `json:"psp_sha256"`
 	Policy       json.RawMessage `json:"donor_policy"`
 	Entries      []struct {
-		Path string `json:"support_package_relative_path"`
+		Operation    string   `json:"operation"`
+		Path         string   `json:"support_package_relative_path"`
+		ExcludePaths []string `json:"exclude_paths"`
 	} `json:"entries"`
 }
 
@@ -50,13 +52,37 @@ func readProfile(file string) (*profile, error) {
 			return nil, fmt.Errorf("the hardware map %s names %q, which is not a path inside PatcherSupportPkg", file, rel)
 		}
 	}
+	for _, e := range p.Entries {
+		for _, ex := range e.ExcludePaths {
+			if !filepath.IsLocal(ex) {
+				return nil, fmt.Errorf("the hardware map %s exclude_paths names %q, which is not a local relative path", file, ex)
+			}
+		}
+	}
 	return p, nil
+}
+
+func (p *profile) excludes() map[string][]string {
+	out := map[string][]string{}
+	for _, e := range p.Entries {
+		if e.Path != "" && len(e.ExcludePaths) > 0 {
+			out[e.Path] = append(out[e.Path], e.ExcludePaths...)
+		}
+	}
+	for k, list := range out {
+		slices.Sort(list)
+		out[k] = slices.Compact(list)
+	}
+	return out
 }
 
 // selected are the files and folders of PatcherSupportPkg the map names, each once, in the order they are copied.
 func (p *profile) selected() []string {
 	var out []string
 	for _, e := range p.Entries {
+		if e.Path == "" && e.Operation == "Remove System Volume" {
+			continue
+		}
 		out = append(out, e.Path)
 	}
 	slices.Sort(out)
@@ -193,6 +219,7 @@ func (m *maker) take(ctx context.Context, root string) error {
 		return &work.Stop{What: "PatcherSupportPkg lacks something hao needs", Why: strings.Join(missing, "; "), Left: "nothing was put in place",
 			Do: []string{"Send a report: this release of hao and this PatcherSupportPkg do not go together."}}
 	}
+	excludes := m.profile.excludes()
 	m.rep.Phase("copying", total)
 	for i, rel := range selected {
 		m.rep.Item(rel)
@@ -202,6 +229,11 @@ func (m *maker) take(ctx context.Context, root string) error {
 		}
 		if out, err := apple27.Command(ctx, "/usr/bin/ditto", filepath.Join(root, rel), dst).CombinedOutput(); err != nil {
 			return fmt.Errorf("ditto %s: %w: %s", rel, err, out)
+		}
+		for _, ex := range excludes[rel] {
+			if err := os.RemoveAll(filepath.Join(dst, filepath.FromSlash(ex))); err != nil {
+				return fmt.Errorf("exclude %s/%s: %w", rel, ex, err)
+			}
 		}
 		m.rep.Add(sizes[i]) // they are on the disk now
 	}

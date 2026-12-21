@@ -1,0 +1,83 @@
+{
+  "schema": 3,
+  "id": "golden-gate-nonmetal-menubar",
+  "version": 1,
+  "summary": "Disables MenuBarQFA for Tahoe 26 non-Metal WindowServer menu bar compatibility and seeds baseline universalaccess transparency/motion preferences.",
+  "status": "tested",
+  "pack": "nonmetal-common",
+  "stage": "post",
+  "part": "data",
+  "order_group": "image",
+  "order_rank": 434,
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "declarative target paths valid for stage post"
+    }
+  ],
+  "effects": [
+    "delta:data"
+  ],
+  "states": [
+    "post-snapshot"
+  ],
+  "provides": [
+    "patch:golden-gate-nonmetal-menubar"
+  ],
+  "requires": {
+    "os": "any",
+    "donor": "any",
+    "cpu": "any",
+    "gpu": [
+      "intel-snb",
+      "amd-terascale"
+    ],
+    "firmware": "any"
+  },
+  "install": [
+    {
+      "to": "Library/Preferences/FeatureFlags/Domain/MenuBar.plist",
+      "from": "file:patches/system/files/golden-gate-nonmetal-menubar/MenuBar.plist",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/system/files/golden-gate-nonmetal-menubar/MenuBar.plist",
+        "note": "sets MenuBarQFA.Enabled = false on Data volume for non-Metal WindowServer menu bar compatibility"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "Library/Preferences/com.apple.universalaccess.plist",
+      "from": "file:patches/system/files/golden-gate-nonmetal-menubar/com.apple.universalaccess.plist",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/system/files/golden-gate-nonmetal-menubar/com.apple.universalaccess.plist",
+        "note": "seeds system-wide com.apple.universalaccess.plist (reduceTransparency=false, reduceMotion=false)"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "private/var/root/Library/Preferences/com.apple.universalaccess.plist",
+      "from": "file:patches/system/files/golden-gate-nonmetal-menubar/com.apple.universalaccess.plist",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/system/files/golden-gate-nonmetal-menubar/com.apple.universalaccess.plist",
+        "note": "seeds root/loginwindow com.apple.universalaccess.plist"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    },
+    {
+      "to": "private/var/setup/Library/Preferences/com.apple.universalaccess.plist",
+      "from": "file:patches/system/files/golden-gate-nonmetal-menubar/com.apple.universalaccess.plist",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/system/files/golden-gate-nonmetal-menubar/com.apple.universalaccess.plist",
+        "note": "seeds _mbsetupuser Setup Assistant com.apple.universalaccess.plist"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    }
+  ]
+}

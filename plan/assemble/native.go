@@ -172,6 +172,12 @@ func (a *assembler) runPureOp(ctx context.Context, rep *work.Report, op string, 
 			settings = producer.KernelLinkSettings{Group: a.group}
 		case producer.OpRuntimeEmbed:
 			settings = producer.RuntimeEmbedSettings{Recipe: it.recipe}
+		case producer.OpOpenCoreEarlyKexts:
+			gpuMode := a.environment["HAO_GPU_MODE"]
+			if env != nil && env["HAO_GPU_MODE"] != "" {
+				gpuMode = env["HAO_GPU_MODE"]
+			}
+			settings = producer.OpenCoreEarlyKextsSettings{Recipe: it.recipe, GPUMode: gpuMode}
 		}
 		res, rerr := producer.Default().Run(pctx, op, producer.Request{
 			Views:    views,

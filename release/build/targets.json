@@ -2241,6 +2241,186 @@
     "llvm": "the LLVM 15.0.7 build tree release/build/build metal-llvm leaves in its work folder (work/build)"
    },
    "function": "cryptex/rebuild/native/target.py:target"
+  },
+  "bk-touch-stub": {
+   "group": "intel",
+   "dir": "intel/display/bk-touch-stub",
+   "arch": "x86_64",
+   "note": "BKTouchDeliveryObservation IPC stub for WindowServer on Tahoe 26 non-Metal (recipe golden-gate-bk-touch-stub)",
+   "sources": [
+    "bk_touch_stub.m"
+   ],
+   "outputs": [
+    "libbk_touch_stub.dylib"
+   ],
+   "rows": [
+    "bk_touch_stub"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-O2",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=14.0",
+     "-dynamiclib",
+     "-fobjc-arc",
+     "-Wall",
+     "-Wextra",
+     "-Wno-unused-parameter",
+     "-install_name",
+     "/usr/lib/libbk_touch_stub.dylib",
+     "-Wl,-not_for_dyld_shared_cache",
+     "-framework",
+     "Foundation",
+     "-o",
+     "{out}/libbk_touch_stub.dylib",
+     "{dir}/bk_touch_stub.m"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "libbk_touch_stub.dylib"
+    ]
+   }
+  },
+  "nonmetal-hello-fix": {
+   "group": "intel",
+   "dir": "intel/display/nonmetal-hello-fix",
+   "arch": "x86_64",
+   "note": "CoreGraphics SASCursiveTextPath fallback for non-Metal Language Chooser and Setup Assistant (recipe golden-gate-nonmetal-quartzcore)",
+   "sources": [
+    "NonMetalHelloFix.m"
+   ],
+   "outputs": [
+    "libNonMetalHelloFix.dylib"
+   ],
+   "rows": [
+    "nonmetal_hello_fix"
+   ],
+   "steps": [
+    [
+     "xcrun",
+     "clang",
+     "-O2",
+     "-dynamiclib",
+     "-fobjc-arc",
+     "-arch",
+     "x86_64",
+     "-mmacosx-version-min=11.0",
+     "-install_name",
+     "/System/Library/Frameworks/QuartzCore.framework/Versions/A/libNonMetalHelloFix.dylib",
+     "-framework",
+     "Foundation",
+     "-framework",
+     "AppKit",
+     "-framework",
+     "QuartzCore",
+     "-framework",
+     "CoreGraphics",
+     "-framework",
+     "Metal",
+     "{dir}/NonMetalHelloFix.m",
+     "-o",
+     "{out}/libNonMetalHelloFix.dylib"
+    ]
+   ],
+   "sign": {
+    "identity": "-",
+    "files": [
+     "libNonMetalHelloFix.dylib"
+    ]
+   }
+  },
+  "nonmetal-quartzcore": {
+   "group": "intel",
+   "dir": "intel/display/nonmetal-quartzcore",
+   "arch": "x86_64",
+   "note": "macOS 27 QuartzCore compatibility wrapper re-exporting Tahoe QuartzCor2 (recipe golden-gate-nonmetal-quartzcore)",
+   "sources": [
+    "quartzcore_shim.c",
+    "make"
+   ],
+   "outputs": [
+    "QuartzCore"
+   ],
+   "rows": [
+    "nonmetal_quartzcore"
+   ],
+   "needs": {
+    "quartzcor2": "Tahoe 26 QuartzCor2 dylib"
+   },
+   "steps": [
+    [
+     "/bin/sh",
+     "{dir}/make",
+     "{quartzcor2}",
+     "{out}/QuartzCore"
+    ]
+   ]
+  },
+  "nonmetal-skylight": {
+   "group": "intel",
+   "dir": "intel/display/nonmetal-skylight",
+   "arch": "x86_64",
+   "note": "macOS 27 SkyLight compatibility wrapper re-exporting OCLP SkyLght2 with 180s USB GL9M watchdog (recipe golden-gate-nonmetal-skylight)",
+   "sources": [
+    "skylight_shim.c",
+    "make"
+   ],
+   "outputs": [
+    "SkyLight"
+   ],
+   "rows": [
+    "nonmetal_skylight"
+   ],
+   "needs": {
+    "skylght2": "OCLP SkyLght2 dylib",
+    "skylight_original": "Tahoe 26 SkyLightOriginal dylib"
+   },
+   "steps": [
+    [
+     "/bin/sh",
+     "{dir}/make",
+     "{skylght2}",
+     "{skylight_original}",
+     "{out}/SkyLight"
+    ]
+   ]
+  },
+  "nonmetal-accel-fix": {
+   "group": "intel",
+   "dir": "intel/kernel/nonmetal-accel-fix",
+   "arch": "x86_64",
+   "note": "NonMetalAccelFix.kext v1.0.14 Lilu plugin for Darwin 27 IOSurface/IOAcceleratorFamily2 compatibility (recipe golden-gate-nonmetal-accel-fix)",
+   "sources": [
+    "Info.plist",
+    "kext_info.c",
+    "NonMetalAccelFix.cpp",
+    "make"
+   ],
+   "outputs": [
+    "NonMetalAccelFix.kext/Contents/Info.plist",
+    "NonMetalAccelFix.kext/Contents/MacOS/NonMetalAccelFix"
+   ],
+   "rows": [
+    "nonmetal_accel_fix"
+   ],
+   "needs": {
+    "lilu": "Lilu source checkout",
+    "mackernelsdk": "MacKernelSDK source checkout"
+   },
+   "steps": [
+    [
+     "/bin/sh",
+     "{dir}/make",
+     "{lilu}",
+     "{mackernelsdk}",
+     "{out}/NonMetalAccelFix.kext"
+    ]
+   ]
   }
  }
 }

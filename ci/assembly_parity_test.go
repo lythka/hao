@@ -70,8 +70,8 @@ func computeCurrentBaseline(t *testing.T, root string) frozenBaseline {
 		t.Fatal(err)
 	}
 	slices.Sort(asmFiles)
-	if len(asmFiles) != 8 {
-		t.Fatalf("expected 8 build profile files in profiles/, got %d", len(asmFiles))
+	if len(asmFiles) != 9 {
+		t.Fatalf("expected 9 build profile files in profiles/, got %d", len(asmFiles))
 	}
 
 	var out frozenBaseline
@@ -332,8 +332,11 @@ func TestAllAssembliesPassStrictB3ConflictAndPoisonedChecks(t *testing.T) {
 
 	for _, a := range base.Assemblies {
 		gpu := "intel-ivb"
-		if a.Target == "generic" {
+		switch a.Target {
+		case "generic":
 			gpu = ""
+		case "mbp82":
+			gpu = "intel-snb"
 		}
 		t.Run("assembly/"+a.Name, func(t *testing.T) {
 			checkSelection(t, a.Name, a.Steps, gpu)

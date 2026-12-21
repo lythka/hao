@@ -1,0 +1,100 @@
+{
+  "schema": 3,
+  "id": "golden-gate-nonmetal-accel-fix",
+  "version": 1,
+  "summary": "Installs NonMetalAccelFix.kext v1.0.14 onto the OpenCore EFI partition and registers it after Lilu.kext to bridge Darwin 27 IOSurface and IOAcceleratorFamily2 ABIs for HD 3000 and TeraScale 2.",
+  "status": "tested",
+  "pack": "nonmetal-common",
+  "stage": "efi",
+  "part": "efi",
+  "after": [
+    {
+      "patch": "opencore-base",
+      "reason": "Installs NonMetalAccelFix.kext onto base OpenCore tree"
+    },
+    {
+      "patch": "hao-opencore",
+      "reason": "Registers NonMetalAccelFix.kext after hao-opencore config edits"
+    },
+    {
+      "patch": "opencore-mbp82",
+      "reason": "Orders EFI config.plist edits after opencore-mbp82"
+    }
+  ],
+  "order_group": "image",
+  "order_rank": 346,
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row nonmetal_accel_fix present"
+    }
+  ],
+  "effects": [
+    "delta:efi"
+  ],
+  "states": [
+    "efi"
+  ],
+  "provides": [
+    "patch:golden-gate-nonmetal-accel-fix"
+  ],
+  "requires": {
+    "os": "any",
+    "donor": "any",
+    "cpu": "any",
+    "gpu": [
+      "intel-snb",
+      "amd-terascale"
+    ],
+    "firmware": [
+      "none"
+    ]
+  },
+  "inputs": [
+    "nonmetal_accel_fix"
+  ],
+  "install": [
+    {
+      "to": "EFI/OC/Kexts/NonMetalAccelFix.kext",
+      "from": "artifact:nonmetal_accel_fix/NonMetalAccelFix.kext",
+      "origin": {
+        "kind": "hao",
+        "row": "nonmetal_accel_fix",
+        "note": "Lilu plugin v1.0.14 compiled from intel/kernel/nonmetal-accel-fix"
+      },
+      "tree": true
+    }
+  ],
+  "edit": [
+    {
+      "path": "EFI/OC/config.plist",
+      "origin": {
+        "kind": "opencore",
+        "name": "OpenCore config.plist"
+      },
+      "ops": [
+        {
+          "id": "register-nonmetal-accel-fix",
+          "op": "opencore.kernel-add",
+          "args": {
+            "after": "Lilu.kext",
+            "bundles": [
+              "NonMetalAccelFix.kext"
+            ],
+            "entry": {
+              "Arch": "x86_64",
+              "Comment": "Darwin 27 IOSurface/IOAcceleratorFamily2 ABI compatibility for non-Metal GPUs",
+              "Enabled": true,
+              "ExecutablePath": "Contents/MacOS/NonMetalAccelFix",
+              "MaxKernel": "",
+              "MinKernel": "27.0.0",
+              "PlistPath": "Contents/Info.plist"
+            }
+          },
+          "reason": "Loads NonMetalAccelFix.kext immediately after Lilu.kext on Darwin 27"
+        }
+      ],
+      "holds": "ours"
+    }
+  ]
+}

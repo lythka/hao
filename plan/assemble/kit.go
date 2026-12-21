@@ -10,9 +10,9 @@ import (
 
 	"golang.org/x/sys/unix"
 
-	"github.com/lythka/hao/plan/sys"
 	"github.com/lythka/hao/core/pyjson"
 	"github.com/lythka/hao/disk/vol"
+	"github.com/lythka/hao/plan/sys"
 )
 
 // The relocatable kit (release/kit.py): KIT/kit.json holds the assembler's configuration with two placeholders instead
@@ -75,6 +75,8 @@ type Rendering struct {
 	NoCryptexCache bool
 	// Finish names the steps (FinishKinds) this Mac leaves to the target. Only for an image.
 	Finish []string
+	// GPUMode selects an exclusive GPU mode ("dgpu" or "igpu") on dual-GPU Macs such as MacBookPro8,2.
+	GPUMode string
 }
 
 // Render is the configuration for this kit assembling in r.Local (kit.py render).
@@ -88,6 +90,14 @@ func (k *Kit) Render(r Rendering) (*Config, error) {
 	}).(*pyjson.Object)
 	if r.NoCryptexCache {
 		config.Del("cryptex_cache")
+	}
+	if r.GPUMode != "" {
+		envObj := config.Obj("environment")
+		if envObj == nil {
+			envObj = pyjson.New()
+			config.Set("environment", envObj)
+		}
+		envObj.Set("HAO_GPU_MODE", r.GPUMode)
 	}
 	switch {
 	case r.Disk != "":
@@ -217,28 +227,28 @@ type Config struct {
 	kitDir string // the directory checked when building from ReadKit.Render
 	raw    *pyjson.Object
 
-	Work           string            `json:"work"`
-	Image          string            `json:"image"`
-	Disk           string            `json:"disk"`
-	ConfirmDisk    string            `json:"confirm_disk"`
-	DiskPolicy     string            `json:"disk_policy"`
-	SizeBytes      int64             `json:"size_bytes"`
-	Name   string `json:"name"`
-	Python string `json:"python"`
-	Payload        string            `json:"payload"`
-	Kernel         string            `json:"kernel"`
-	KDK            string            `json:"kdk"`
-	FL             string            `json:"fl"`
-	VolGroup       string            `json:"volgroup,omitempty"`
-	DonorTool      string            `json:"donor_tool"`
-	Donors         map[string]string `json:"donors"`
-	ESP            string            `json:"esp"`
-	Hardware       *Hardware         `json:"hardware"`
-	Hooks          []Hook            `json:"hooks"`
-	Posts          []Post            `json:"posts"`
-	Environment    map[string]string `json:"environment"`
-	Overlays       *Overlays         `json:"overlays"`
-	Schema3        *Schema3Config    `json:"schema3,omitempty"`
+	Work            string            `json:"work"`
+	Image           string            `json:"image"`
+	Disk            string            `json:"disk"`
+	ConfirmDisk     string            `json:"confirm_disk"`
+	DiskPolicy      string            `json:"disk_policy"`
+	SizeBytes       int64             `json:"size_bytes"`
+	Name            string            `json:"name"`
+	Python          string            `json:"python"`
+	Payload         string            `json:"payload"`
+	Kernel          string            `json:"kernel"`
+	KDK             string            `json:"kdk"`
+	FL              string            `json:"fl"`
+	VolGroup        string            `json:"volgroup,omitempty"`
+	DonorTool       string            `json:"donor_tool"`
+	Donors          map[string]string `json:"donors"`
+	ESP             string            `json:"esp"`
+	Hardware        *Hardware         `json:"hardware"`
+	Hooks           []Hook            `json:"hooks"`
+	Posts           []Post            `json:"posts"`
+	Environment     map[string]string `json:"environment"`
+	Overlays        *Overlays         `json:"overlays"`
+	Schema3         *Schema3Config    `json:"schema3,omitempty"`
 	CryptexCache    string            `json:"cryptex_cache"`
 	CacheFamily     string            `json:"cache_family"`
 	CacheHook       string            `json:"cache_rebuild_hook"`
@@ -246,9 +256,9 @@ type Config struct {
 	AOTWorkerSHA256 string            `json:"aot_worker_sha256,omitempty"`
 	AOTCPU          string            `json:"aot_cpu,omitempty"`
 	Declared        string            `json:"declared"`
-	CopyInventory  string            `json:"copy_inventory"`
-	CopySHA256     string            `json:"copy_image_sha256"`
-	Finish         []string          `json:"finish"`
+	CopyInventory   string            `json:"copy_inventory"`
+	CopySHA256      string            `json:"copy_image_sha256"`
+	Finish          []string          `json:"finish"`
 
 	Identity   *engine.Identity `json:"-"`
 	donorOrder []string

@@ -531,3 +531,37 @@ func TestRealHardwareApply(t *testing.T) {
 	}
 	t.Logf("%s", plan.Body)
 }
+
+
+func TestHardwareApplyRemoveSystemVolume(t *testing.T) {
+	f := newHWFixture(t)
+	entries := append([]any{}, f.profile.List("entries")...)
+	entries = append(entries,
+		pyjson.New().Set("patch", "Non-Metal Cleanup").Set("operation", "Remove System Volume").
+			Set("destination", "/System/Library/Extensions/IncompatibleMetal.kext"),
+		pyjson.New().Set("patch", "Non-Metal Cleanup").Set("operation", "Remove System Volume").
+			Set("destination", "/System/Library/Extensions/AlreadyAbsent.kext"),
+	)
+	f.profile.Set("entries", entries)
+	putHW(t, f.artifact, "install-map.json", append(pyjson.Dumps(f.profile, 2, false), '\n'))
+	victim := filepath.Join(f.system, "System/Library/Extensions/IncompatibleMetal.kext")
+	putHW(t, victim, "Contents/Info.plist", []byte("remove me"))
+
+	body, err := f.apply(t, "")
+	if err != nil {
+		t.Fatalf("apply with Remove System Volume failed: %v", err)
+	}
+	var got struct {
+		Installed []string `json:"installed"`
+		Removed   []string `json:"removed"`
+	}
+	if err := json.Unmarshal(body, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Installed) != 25 || len(got.Removed) != 1 || got.Removed[0] != "/System/Library/Extensions/IncompatibleMetal.kext" {
+		t.Fatalf("unexpected report: installed=%d removed=%v", len(got.Installed), got.Removed)
+	}
+	if _, err := os.Lstat(victim); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("expected victim kext removed, got err=%v", err)
+	}
+}

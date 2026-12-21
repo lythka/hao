@@ -7,7 +7,8 @@
  "oclp_patchsets": [],
  "phase": "installer",
  "proven_on": [
-  "MacBookPro9,2"
+  "MacBookPro9,2",
+  "MacBookPro8,2"
  ],
  "layer": "os"
 }

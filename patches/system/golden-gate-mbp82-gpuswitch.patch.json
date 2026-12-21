@@ -1,0 +1,52 @@
+{
+  "schema": 3,
+  "id": "golden-gate-mbp82-gpuswitch",
+  "version": 1,
+  "summary": "Optional one-shot launchd job running pmset -a gpuswitch 0 on MacBookPro8,2 (opt-in pack os-extras).",
+  "status": "experimental",
+  "pack": "os-extras",
+  "stage": "post",
+  "part": "data",
+  "order_group": "image",
+  "order_rank": 436,
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "declarative target paths valid for stage post"
+    }
+  ],
+  "effects": [
+    "delta:data"
+  ],
+  "states": [
+    "post-snapshot"
+  ],
+  "provides": [
+    "patch:golden-gate-mbp82-gpuswitch"
+  ],
+  "requires": {
+    "os": "any",
+    "donor": "any",
+    "cpu": "any",
+    "gpu": [
+      "intel-snb",
+      "amd-terascale"
+    ],
+    "firmware": [
+      "none"
+    ]
+  },
+  "install": [
+    {
+      "to": "Library/LaunchDaemons/local.hao.mbp82-gpuswitch.plist",
+      "from": "file:patches/system/files/golden-gate-mbp82-gpuswitch/local.hao.mbp82-gpuswitch.plist",
+      "origin": {
+        "kind": "hao",
+        "source": "patches/system/files/golden-gate-mbp82-gpuswitch/local.hao.mbp82-gpuswitch.plist",
+        "note": "launchd daemon (root 0644, Data volume): runs pmset -a gpuswitch 0 once and writes /private/var/db/.hao-mbp82-gpuswitch"
+      },
+      "mode": "0644",
+      "owner": "root:wheel"
+    }
+  ]
+}

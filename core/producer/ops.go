@@ -53,6 +53,12 @@ const (
 	OpHelperSeeds        = "helper.seeds"
 )
 
+// OpenCoreEarlyKextsSettings holds optional recipe and exclusive GPU mode settings for OpOpenCoreEarlyKexts.
+type OpenCoreEarlyKextsSettings struct {
+	Recipe  string
+	GPUMode string // "", "dgpu", or "igpu"
+}
+
 // OpenCoreConfigRel is the EFI-relative path to OpenCore's config.plist.
 const OpenCoreConfigRel = "EFI/OC/config.plist"
 
@@ -124,6 +130,13 @@ type HardwareRename struct {
 }
 
 // HardwareApplyPlan is the pure plan emitted by OpHardwareApply and executed exclusively by disk/image.
+type HardwareSymbolRebind struct {
+	Bundle     string
+	Executable string
+	From       string
+	To         string
+}
+
 type HardwareApplyPlan struct {
 	Body            []byte
 	DataRemovals    []string
@@ -131,6 +144,7 @@ type HardwareApplyPlan struct {
 	DataRelocateDir string
 	DataRenames     []HardwareRename
 	SystemOps       []HardwareInstallOp
+	SymbolRebinds   []HardwareSymbolRebind
 	RepairSrcRel    string
 	RepairDstRel    string
 	RecordStageRel  string

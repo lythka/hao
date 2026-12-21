@@ -48,6 +48,7 @@ func Producers(w Wiring) []producer.Producer {
 					{Src: "cryptex/seal/cachefix/data/compat-locators.json", Dst: "compat-locators.json"},
 					{Src: "cryptex/seal/cachefix/data/model-gates.json", Dst: "model-gates.json"},
 					{Src: "cryptex/seal/cachefix/data/prespecialization.json", Dst: "prespecialization.json"},
+					{Src: "cryptex/seal/cachefix/data/prespecialization-nonmetal.json", Dst: "prespecialization-nonmetal.json"},
 				},
 			},
 		}, func(ctx context.Context, req producer.Request) (producer.Result, error) {
@@ -77,7 +78,7 @@ func Producers(w Wiring) []producer.Producer {
 				if rosettaDir == "" {
 					return producer.Result{}, errors.New("cryptex.seal(prepare): read-only rosetta view is required")
 				}
-				plan, err := PrepareToStage(ctx, sysDir, rosettaDir, recDir, cs.Group, req.StageDir)
+				plan, err := PrepareToStageForTarget(ctx, sysDir, rosettaDir, recDir, cs.Group, req.StageDir, cachefix.Target{Model: cs.TargetModel, Data: cs.TargetData})
 				if err != nil {
 					return producer.Result{}, err
 				}

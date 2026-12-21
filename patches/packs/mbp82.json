@@ -1,0 +1,17 @@
+{
+ "format": 1,
+ "description": "MacBookPro8,2 model files: its OpenCore EFI kernel patches and early kexts.",
+ "detect": {
+  "board_ids": [
+   "Mac-94245A3940C91C80"
+  ]
+ },
+ "oclp_patchsets": [],
+ "phase": "installer",
+ "proven_on": [
+  "MacBookPro8,2"
+ ],
+ "layer": "platform",
+ "kind": "model",
+ "platform": "apple-intel"
+}

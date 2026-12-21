@@ -1,0 +1,197 @@
+{
+  "schema": 3,
+  "id": "golden-gate-nonmetal-skylight",
+  "version": 1,
+  "summary": "Stages OCLP SkyLight as SkyLght2 pointing at QuartzCor2, patches SkyLightOriginal input/process state helpers, and installs the macOS 27 non-Metal SkyLight wrapper with a 180s USB GL9MSetup watchdog.",
+  "status": "tested",
+  "pack": "nonmetal-common",
+  "stage": "oclp-hook",
+  "after": [
+    {
+      "patch": "golden-gate-userspace",
+      "reason": "Installs non-Metal SkyLight wrapper after base Golden Gate userspace setup"
+    },
+    {
+      "patch": "golden-gate-nonmetal-quartzcore",
+      "reason": "SkyLght2 _CG9M_ResolveQuartzCore targets QuartzCor2 staged by golden-gate-nonmetal-quartzcore"
+    }
+  ],
+  "order_group": "image",
+  "order_rank": 176,
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "verified input row nonmetal_skylight present"
+    }
+  ],
+  "effects": [
+    "delta:system"
+  ],
+  "states": [
+    "system-edit"
+  ],
+  "provides": [
+    "patch:golden-gate-nonmetal-skylight"
+  ],
+  "requires": {
+    "os": "any",
+    "donor": "any",
+    "cpu": "any",
+    "gpu": [
+      "intel-snb",
+      "amd-terascale"
+    ],
+    "firmware": "any"
+  },
+  "inputs": [
+    "nonmetal_skylight"
+  ],
+  "install": [
+    {
+      "to": "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight",
+      "from": "artifact:nonmetal_skylight",
+      "origin": {
+        "kind": "hao",
+        "row": "nonmetal_skylight",
+        "note": "re-exports OCLP SkyLght2 with macOS 27 compatibility exports, WindowServer inverted-Y routing hook, CompositorSW NULL-buffer guard, and 180s USB GL9MSetup late-attach watchdog"
+      },
+      "mode": "0755",
+      "owner": "root:wheel",
+      "flags": [
+        "restricted"
+      ]
+    }
+  ],
+  "edit": [
+    {
+      "path": "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLght2",
+      "arch": "x86_64",
+      "input_from": "oclp:System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight",
+      "origin": {
+        "kind": "oclp",
+        "name": "OCLP non-Metal SkyLight wrapper (26.7-25)"
+      },
+      "ops": [
+        {
+          "id": "install-name-skylght2",
+          "op": "macho.set-install-name",
+          "args": {
+            "path": "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLght2"
+          },
+          "reason": "The macOS 27 SkyLight compatibility shim installed under SkyLight re-exports OCLP's wrapper as SkyLght2"
+        },
+        {
+          "id": "resolve-quartzcor2-target",
+          "op": "bytes.replace",
+          "args": {
+            "section": "__TEXT,__cstring",
+            "find": "2f53797374656d2f4c6962726172792f4672616d65776f726b732f51756172747a436f72652e6672616d65776f726b2f56657273696f6e732f412f51756172747a436f726500",
+            "replace": "2f53797374656d2f4c6962726172792f4672616d65776f726b732f51756172747a436f72652e6672616d65776f726b2f56657273696f6e732f412f51756172747a436f723200"
+          },
+          "reason": "Point OCLP SkyLght2 _CG9M_ResolveQuartzCore at Tahoe QuartzCor2 so hardware OpenGL compositing (GL9MSetup) engages instead of hitting our QuartzCore wrapper"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "preserve": [
+          "identifier",
+          "entitlements",
+          "flags",
+          "runtime"
+        ]
+      },
+      "holds": "ours",
+      "install": {
+        "mode": "0755",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    },
+    {
+      "path": "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLightOriginal",
+      "arch": "x86_64",
+      "origin": {
+        "kind": "oclp",
+        "name": "Tahoe 26 SkyLightOriginal (non-Metal WindowServer graphics base)"
+      },
+      "ops": [
+        {
+          "id": "sls-input-button-state-zext",
+          "op": "dsc.replace",
+          "args": {
+            "resolved": {
+              "d2ffcddb3a4176c91c18e0b9bc45719fb7543248e545aa808497241c04f3dcfa": [
+                {
+                  "at": 532419,
+                  "before": "488b0089d98a840894010000",
+                  "after": "488b000fb684189401000090",
+                  "reason": "zero-extend byte return in SLSInputButtonState so arm64e/x86_64 callers see clean boolean status"
+                }
+              ]
+            }
+          },
+          "reason": "Fix upper-byte garbage in SLSInputButtonState return register"
+        },
+        {
+          "id": "sls-input-modkey-state-zext",
+          "op": "dsc.replace",
+          "args": {
+            "resolved": {
+              "d2ffcddb3a4176c91c18e0b9bc45719fb7543248e545aa808497241c04f3dcfa": [
+                {
+                  "at": 532819,
+                  "before": "89d9488b00488d15514941008b0c8a8548080f95c0eb02",
+                  "after": "488b3031c0488d15514941008b0c9a854e080f95c0eb02",
+                  "reason": "zero eax before setne %al in SLSInputModKeyState fast path"
+                },
+                {
+                  "at": 532869,
+                  "before": "488b014863cb8a8408b4010000ebd8",
+                  "after": "488b0189d90fb68408b4010000ebd8",
+                  "reason": "zero-extend byte load in SLSInputModKeyState table path"
+                }
+              ]
+            }
+          },
+          "reason": "Fix upper-byte garbage in SLSInputModKeyState return register"
+        },
+        {
+          "id": "cps-equal-process",
+          "op": "dsc.replace",
+          "args": {
+            "resolved": {
+              "d2ffcddb3a4176c91c18e0b9bc45719fb7543248e545aa808497241c04f3dcfa": [
+                {
+                  "at": 2328018,
+                  "before": "8b078b57048b0e448b4604bffeffffff89c6e843e3240085c00f94c0",
+                  "after": "8b0e448b46048b378b5704bffeffffffe845e3240083f80119c0f7d8",
+                  "reason": "fix _CPSEqualProcess comparison return value for Dock and menu-bar tracking"
+                }
+              ]
+            }
+          },
+          "reason": "Fix _CPSEqualProcess return semantics under non-Metal Tahoe SkyLight"
+        }
+      ],
+      "sign": {
+        "mode": "adhoc",
+        "preserve": [
+          "identifier",
+          "entitlements",
+          "flags",
+          "runtime"
+        ]
+      },
+      "holds": "ours",
+      "install": {
+        "mode": "0755",
+        "owner": "root:wheel",
+        "flags": [
+          "restricted"
+        ]
+      }
+    }
+  ]
+}

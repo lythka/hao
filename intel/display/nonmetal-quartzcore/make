@@ -1,0 +1,10 @@
+#!/bin/sh
+# Build the x86_64 QuartzCore compatibility wrapper re-exporting QuartzCor2.
+#   build/make QUARTZCOR2_DYLIB OUT_DYLIB
+set -eu
+QC2=${1:?path to Tahoe QuartzCor2 dylib}
+OUT=${2:?output QuartzCore dylib path}
+SRC=$(cd "$(dirname "$0")" && pwd)/quartzcore_shim.c
+
+clang -O2 -Wall -Wextra -dynamiclib -arch x86_64 -mmacosx-version-min=11.0   -fvisibility=hidden   -install_name /System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore   -current_version 1223.10.17 -compatibility_version 1.2.0   "$SRC"   -Wl,-reexport_library,"$QC2"   -framework CoreFoundation -lobjc   -o "$OUT"
+codesign --force --sign - "$OUT"

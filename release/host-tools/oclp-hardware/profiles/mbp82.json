@@ -1,0 +1,546 @@
+{
+  "source_commit": "fd83bda09bdebc6d128287f5c599b5e0d679b8de",
+  "patchset_order": [
+    "Non-Metal Common",
+    "Non-Metal IOAccelerator Common",
+    "AMD TeraScale Common",
+    "Intel Sandy Bridge",
+    "AMD TeraScale 2",
+    "Modern Wireless Common",
+    "Modern Audio"
+  ],
+  "patches": {
+    "Non-Metal Common": {
+      "Overwrite System Volume": {
+        "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A": {
+          "SkyLight": "26.7-25",
+          "SkyLightOriginal": "26.7-25"
+        },
+        "/System/Library/Frameworks/QuartzCore.framework/Versions/A": {
+          "QuartzCore": "26.7-25"
+        }
+      },
+      "Remove System Volume": {
+        "/System/Library/Extensions": [
+          "AMDRadeonX4000.kext",
+          "AMDRadeonX4000HWServices.kext",
+          "AMDRadeonX5000.kext",
+          "AMDRadeonX5000HWServices.kext",
+          "AMDRadeonX6000.kext",
+          "AMDRadeonX6000Framebuffer.kext",
+          "AMDRadeonX6000HWServices.kext",
+          "AppleIntelBDWGraphics.kext",
+          "AppleIntelBDWGraphicsFramebuffer.kext",
+          "AppleIntelCFLGraphicsFramebuffer.kext",
+          "AppleIntelHD4000Graphics.kext",
+          "AppleIntelHD5000Graphics.kext",
+          "AppleIntelICLGraphics.kext",
+          "AppleIntelICLLPGraphicsFramebuffer.kext",
+          "AppleIntelKBLGraphics.kext",
+          "AppleIntelKBLGraphicsFramebuffer.kext",
+          "AppleIntelSKLGraphics.kext",
+          "AppleIntelSKLGraphicsFramebuffer.kext",
+          "AppleIntelFramebufferAzul.kext",
+          "AppleIntelFramebufferCapri.kext",
+          "AppleParavirtGPU.kext",
+          "GeForce.kext",
+          "IOAcceleratorFamily2.kext",
+          "IOGPUFamily.kext",
+          "AppleAfterburner.kext"
+        ]
+      },
+      "Merge System Volume": {
+        "/System/Library/Frameworks": {
+          "OpenGL.framework": "10.14.3",
+          "CoreDisplay.framework": "10.14.4-25"
+        },
+        "/System/Library/PrivateFrameworks": {
+          "GPUSupport.framework": "10.14.3"
+        }
+      }
+    },
+    "Non-Metal IOAccelerator Common": {
+      "Overwrite System Volume": {
+        "/System/Library/Extensions": {
+          "IOAcceleratorFamily2.kext": "10.13.6"
+        }
+      },
+      "Merge System Volume": {
+        "/System/Library/Frameworks": {},
+        "/System/Library/PrivateFrameworks": {
+          "GPUSupport.framework": "10.13.6",
+          "IOAccelerator.framework": "10.13.6-25"
+        }
+      },
+      "Remove System Volume": {
+        "/System/Library/Extensions": [
+          "AppleCameraInterface.kext"
+        ]
+      }
+    },
+    "AMD TeraScale Common": {
+      "Overwrite System Volume": {
+        "/System/Library/Extensions": {
+          "AMDFramebuffer.kext": "10.13.6",
+          "AMDLegacyFramebuffer.kext": "10.13.6 TS2",
+          "AMDLegacySupport.kext": "10.13.6",
+          "AMDShared.bundle": "10.13.6",
+          "AMDSupport.kext": "10.13.6"
+        }
+      },
+      "Remove System Volume": {
+        "/System/Library/Extensions": [
+          "AMD7000Controller.kext",
+          "AMD8000Controller.kext",
+          "AMD9000Controller.kext",
+          "AMD9500Controller.kext",
+          "AMD10000Controller.kext"
+        ]
+      }
+    },
+    "Intel Sandy Bridge": {
+      "Overwrite System Volume": {
+        "/System/Library/Extensions": {
+          "AppleIntelHD3000Graphics.kext": "10.13.6",
+          "AppleIntelHD3000GraphicsGA.plugin": "10.13.6",
+          "AppleIntelHD3000GraphicsGLDriver.bundle": "10.13.6",
+          "AppleIntelHD3000GraphicsVADriver.bundle": "10.13.6",
+          "AppleIntelSNBGraphicsFB.kext": "10.13.6",
+          "AppleIntelSNBVA.bundle": "10.13.6"
+        }
+      }
+    },
+    "AMD TeraScale 2": {
+      "Overwrite System Volume": {
+        "/System/Library/Extensions": {
+          "AMD5000Controller.kext": "10.13.6",
+          "AMD6000Controller.kext": "10.13.6",
+          "AMDRadeonVADriver.bundle": "10.13.6",
+          "AMDRadeonVADriver2.bundle": "10.13.6",
+          "AMDRadeonX3000GLDriver.bundle": "10.13.6",
+          "AMDRadeonX3000.kext": "10.13.6"
+        }
+      }
+    },
+    "Modern Wireless Common": {
+      "Overwrite System Volume": {
+        "/usr/libexec": {
+          "wifip2pd": "13.7.2-25"
+        }
+      },
+      "Merge System Volume": {
+        "/System/Library/PrivateFrameworks": {
+          "IO80211.framework": "13.7.2-25",
+          "WiFiPeerToPeer.framework": "13.7.2-25"
+        }
+      }
+    },
+    "Modern Audio": {
+      "Overwrite System Volume": {
+        "/System/Library/Extensions": {
+          "AppleHDA.kext": "26.0 Beta 1"
+        }
+      }
+    }
+  },
+  "entries": [
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight",
+      "source_version": "26.7-25",
+      "support_package_relative_path": "26.7-25/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLightOriginal",
+      "source_version": "26.7-25",
+      "support_package_relative_path": "26.7-25/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLightOriginal"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore",
+      "source_version": "26.7-25",
+      "support_package_relative_path": "26.7-25/System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AMDRadeonX4000.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AMDRadeonX4000HWServices.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AMDRadeonX5000.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AMDRadeonX5000HWServices.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AMDRadeonX6000.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AMDRadeonX6000Framebuffer.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AMDRadeonX6000HWServices.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelBDWGraphics.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelBDWGraphicsFramebuffer.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelCFLGraphicsFramebuffer.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelHD4000Graphics.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelHD5000Graphics.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelICLGraphics.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelICLLPGraphicsFramebuffer.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelKBLGraphics.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelKBLGraphicsFramebuffer.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelSKLGraphics.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelSKLGraphicsFramebuffer.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelFramebufferAzul.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelFramebufferCapri.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AppleParavirtGPU.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/GeForce.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/IOAcceleratorFamily2.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/IOGPUFamily.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AppleAfterburner.kext"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Merge System Volume",
+      "destination": "/System/Library/Frameworks/OpenGL.framework",
+      "source_version": "10.14.3",
+      "support_package_relative_path": "10.14.3/System/Library/Frameworks/OpenGL.framework",
+      "exclude_paths": [
+        "Versions/A/Libraries/CVMCompiler",
+        "Versions/A/Libraries/CVMServer",
+        "Versions/A/Libraries/libGLVMPlugin.dylib",
+        "Versions/A/Libraries/libLLVMContainer.dylib",
+        "Versions/A/Resources/BridgeSupport",
+        "Versions/A/Resources/GLByteCodes.i386.bc",
+        "Versions/A/Resources/GLByteCodes.x86_64.bc",
+        "Versions/A/Resources/Info.plist",
+        "Versions/A/Resources/version.plist"
+      ]
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Merge System Volume",
+      "destination": "/System/Library/Frameworks/CoreDisplay.framework",
+      "source_version": "10.14.4-25",
+      "support_package_relative_path": "10.14.4-25/System/Library/Frameworks/CoreDisplay.framework"
+    },
+    {
+      "patch": "Non-Metal Common",
+      "operation": "Merge System Volume",
+      "destination": "/System/Library/PrivateFrameworks/GPUSupport.framework",
+      "source_version": "10.14.3",
+      "support_package_relative_path": "10.14.3/System/Library/PrivateFrameworks/GPUSupport.framework"
+    },
+    {
+      "patch": "Non-Metal IOAccelerator Common",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/IOAcceleratorFamily2.kext",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/Extensions/IOAcceleratorFamily2.kext"
+    },
+    {
+      "patch": "Non-Metal IOAccelerator Common",
+      "operation": "Merge System Volume",
+      "destination": "/System/Library/PrivateFrameworks/GPUSupport.framework",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/PrivateFrameworks/GPUSupport.framework"
+    },
+    {
+      "patch": "Non-Metal IOAccelerator Common",
+      "operation": "Merge System Volume",
+      "destination": "/System/Library/PrivateFrameworks/IOAccelerator.framework",
+      "source_version": "10.13.6-25",
+      "support_package_relative_path": "10.13.6-25/System/Library/PrivateFrameworks/IOAccelerator.framework"
+    },
+    {
+      "patch": "Non-Metal IOAccelerator Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AppleCameraInterface.kext"
+    },
+    {
+      "patch": "AMD TeraScale Common",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AMDFramebuffer.kext",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/Extensions/AMDFramebuffer.kext"
+    },
+    {
+      "patch": "AMD TeraScale Common",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AMDLegacyFramebuffer.kext",
+      "source_version": "10.13.6 TS2",
+      "support_package_relative_path": "10.13.6 TS2/System/Library/Extensions/AMDLegacyFramebuffer.kext"
+    },
+    {
+      "patch": "AMD TeraScale Common",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AMDLegacySupport.kext",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/Extensions/AMDLegacySupport.kext"
+    },
+    {
+      "patch": "AMD TeraScale Common",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AMDShared.bundle",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/Extensions/AMDShared.bundle"
+    },
+    {
+      "patch": "AMD TeraScale Common",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AMDSupport.kext",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/Extensions/AMDSupport.kext"
+    },
+    {
+      "patch": "AMD TeraScale Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AMD7000Controller.kext"
+    },
+    {
+      "patch": "AMD TeraScale Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AMD8000Controller.kext"
+    },
+    {
+      "patch": "AMD TeraScale Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AMD9000Controller.kext"
+    },
+    {
+      "patch": "AMD TeraScale Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AMD9500Controller.kext"
+    },
+    {
+      "patch": "AMD TeraScale Common",
+      "operation": "Remove System Volume",
+      "destination": "/System/Library/Extensions/AMD10000Controller.kext"
+    },
+    {
+      "patch": "Intel Sandy Bridge",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelHD3000Graphics.kext",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/Extensions/AppleIntelHD3000Graphics.kext"
+    },
+    {
+      "patch": "Intel Sandy Bridge",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelHD3000GraphicsGA.plugin",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/Extensions/AppleIntelHD3000GraphicsGA.plugin"
+    },
+    {
+      "patch": "Intel Sandy Bridge",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelHD3000GraphicsGLDriver.bundle",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/Extensions/AppleIntelHD3000GraphicsGLDriver.bundle"
+    },
+    {
+      "patch": "Intel Sandy Bridge",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelHD3000GraphicsVADriver.bundle",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/Extensions/AppleIntelHD3000GraphicsVADriver.bundle"
+    },
+    {
+      "patch": "Intel Sandy Bridge",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelSNBGraphicsFB.kext",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/Extensions/AppleIntelSNBGraphicsFB.kext"
+    },
+    {
+      "patch": "Intel Sandy Bridge",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AppleIntelSNBVA.bundle",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/Extensions/AppleIntelSNBVA.bundle"
+    },
+    {
+      "patch": "AMD TeraScale 2",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AMD5000Controller.kext",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/Extensions/AMD5000Controller.kext"
+    },
+    {
+      "patch": "AMD TeraScale 2",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AMD6000Controller.kext",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/Extensions/AMD6000Controller.kext"
+    },
+    {
+      "patch": "AMD TeraScale 2",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AMDRadeonVADriver.bundle",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/Extensions/AMDRadeonVADriver.bundle"
+    },
+    {
+      "patch": "AMD TeraScale 2",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AMDRadeonVADriver2.bundle",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/Extensions/AMDRadeonVADriver2.bundle"
+    },
+    {
+      "patch": "AMD TeraScale 2",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AMDRadeonX3000.kext",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/Extensions/AMDRadeonX3000.kext"
+    },
+    {
+      "patch": "AMD TeraScale 2",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AMDRadeonX3000GLDriver.bundle",
+      "source_version": "10.13.6",
+      "support_package_relative_path": "10.13.6/System/Library/Extensions/AMDRadeonX3000GLDriver.bundle"
+    },
+    {
+      "patch": "Modern Wireless Common",
+      "operation": "Overwrite System Volume",
+      "destination": "/usr/libexec/wifip2pd",
+      "source_version": "13.7.2-25",
+      "support_package_relative_path": "13.7.2-25/usr/libexec/wifip2pd"
+    },
+    {
+      "patch": "Modern Wireless Common",
+      "operation": "Merge System Volume",
+      "destination": "/System/Library/PrivateFrameworks/IO80211.framework",
+      "source_version": "13.7.2-25",
+      "support_package_relative_path": "13.7.2-25/System/Library/PrivateFrameworks/IO80211.framework"
+    },
+    {
+      "patch": "Modern Wireless Common",
+      "operation": "Merge System Volume",
+      "destination": "/System/Library/PrivateFrameworks/WiFiPeerToPeer.framework",
+      "source_version": "13.7.2-25",
+      "support_package_relative_path": "13.7.2-25/System/Library/PrivateFrameworks/WiFiPeerToPeer.framework"
+    },
+    {
+      "patch": "Modern Audio",
+      "operation": "Overwrite System Volume",
+      "destination": "/System/Library/Extensions/AppleHDA.kext",
+      "source_version": "26.0 Beta 1",
+      "support_package_relative_path": "26.0 Beta 1/System/Library/Extensions/AppleHDA.kext"
+    }
+  ],
+  "schema": 1,
+  "name": "mbp82-legacy-hardware-darwin25",
+  "model": "MacBookPro8,2",
+  "donor_policy": {
+    "darwin_major": 25,
+    "darwin_minor": 6,
+    "build": "25G332",
+    "role": "legacy Intel hardware ABI selection; never the target OS identity"
+  },
+  "target_darwin_major": 27,
+  "psp_version": "2.0.5",
+  "oclp_version": "3.0.0-rc.5",
+  "psp_sha256": "1c290781bc726759ff37a110ffcb7182a6c6fd3d8ebce112d134d482c8de52a3",
+  "symbol_rebinds": [
+    {
+      "bundle": "/System/Library/Extensions/IOAcceleratorFamily2.kext",
+      "executable": "Contents/MacOS/IOAcceleratorFamily2",
+      "from": "__ZN9IOSurface19getIndexedTimestampEy",
+      "to": "__ZNK9IOSurface19getIndexedTimestampEy",
+      "reason": "Tahoe IOSurface.kext (393.5.11) const-qualified IOSurface::getIndexedTimestamp(uint64_t)"
+    }
+  ]
+}

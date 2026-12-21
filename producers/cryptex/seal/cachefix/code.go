@@ -512,6 +512,50 @@ type Prespecialization struct {
 const Regenerate = "the shared-cache generator: make prespecialization-overrides CACHE_MAIN --overridden LIST " +
 	"--output RECIPE.json, then prespecialization.json"
 
+// MergeExtra merges an additive prespecialization profile (such as nonmetal SkyLight descriptor-map overrides) into d.
+func (d *Prespecialization) MergeExtra(extra *Prespecialization) error {
+	if extra == nil {
+		return nil
+	}
+	if extra.UUID != "" && d.UUID != "" && !strings.EqualFold(extra.UUID, d.UUID) {
+		return fmt.Errorf("prespecialization extra cache UUID %s differs from base %s", extra.UUID, d.UUID)
+	}
+	for _, img := range extra.Overridden {
+		if !slices.Contains(d.Overridden, img) {
+			d.Overridden = append(d.Overridden, img)
+		}
+	}
+	sort.Strings(d.Overridden)
+	if len(extra.Dropped) > 0 && d.Dropped == nil {
+		d.Dropped = map[string]int64{}
+	}
+	for k, v := range extra.Dropped {
+		d.Dropped[k] = v
+	}
+	if len(extra.Files) > 0 && d.Files == nil {
+		d.Files = prespecFiles{}
+	}
+	for name, ef := range extra.Files {
+		cur, ok := d.Files[name]
+		if !ok {
+			d.Files[name] = ef
+			continue
+		}
+		seenAt := make(map[int64]bool, len(cur.Edits))
+		for _, e := range cur.Edits {
+			seenAt[e.At] = true
+		}
+		for _, e := range ef.Edits {
+			if !seenAt[e.At] {
+				cur.Edits = append(cur.Edits, e)
+				seenAt[e.At] = true
+			}
+		}
+		d.Files[name] = cur
+	}
+	return nil
+}
+
 // PlanPrespecialization is the data's edits for the cache family in DIR after its UUID and the bytes at every site
 // were checked. Every file of the data is in the plan.
 func PlanPrespecialization(dir string, data *Prespecialization) (*Plan, error) {

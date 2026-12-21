@@ -1,0 +1,332 @@
+{
+  "schema": 3,
+  "id": "opencore-mbp82",
+  "version": 1,
+  "summary": "Configures MacBookPro8,2 OpenCore EFI early display/network kexts, Sandy Bridge sub-4GB DMA and USB topcase kernel patches, BRCM2070 HID blocks, and exclusive dGPU/iGPU GMUX routing.",
+  "status": "tested",
+  "pack": "mbp82",
+  "stage": "efi",
+  "part": "efi",
+  "after": [
+    {
+      "patch": "opencore-base",
+      "reason": "Platform OpenCore layers on base OpenCore tree"
+    },
+    {
+      "patch": "hao-opencore",
+      "reason": "Layers Sandy Bridge boot-args and GMUX NVRAM routing after hao-opencore"
+    }
+  ],
+  "order_group": "image",
+  "order_rank": 344,
+  "tests": [
+    {
+      "kind": "inventory",
+      "detail": "declarative target paths valid for stage efi"
+    }
+  ],
+  "effects": [
+    "delta:efi"
+  ],
+  "states": [
+    "efi"
+  ],
+  "provides": [
+    "patch:opencore-mbp82"
+  ],
+  "requires": {
+    "os": "any",
+    "donor": "any",
+    "cpu": [
+      "!avx2"
+    ],
+    "gpu": [
+      "intel-snb",
+      "amd-terascale"
+    ],
+    "firmware": [
+      "none"
+    ]
+  },
+  "edit": [
+    {
+      "path": "EFI/OC/Kexts/Bluetooth-Spoof.kext/Contents/Info.plist",
+      "origin": {
+        "kind": "oclp",
+        "name": "OCLP Bluetooth-Spoof.kext Info.plist"
+      },
+      "ops": [
+        {
+          "id": "brcm2070-hid-keyboard-block",
+          "op": "opencore.set",
+          "args": {
+            "key": [
+              "IOKitPersonalities_x86_64",
+              "BlockBRCM2070HIDKeyboard"
+            ],
+            "value": {
+              "CFBundleIdentifier": "com.apple.kpi.iokit",
+              "IOClass": "IOService",
+              "IOProbeScore": 100000,
+              "IOProviderClass": "IOUSBHostInterface",
+              "bConfigurationValue": 1,
+              "bInterfaceNumber": 0,
+              "idProduct": 33290,
+              "idVendor": 1452
+            }
+          },
+          "reason": "Prevent BRCM2070 Bluetooth USB HID keyboard proxy interface from stalling IOHIDFamily on Darwin 27"
+        },
+        {
+          "id": "brcm2070-hid-mouse-block",
+          "op": "opencore.set",
+          "args": {
+            "key": [
+              "IOKitPersonalities_x86_64",
+              "BlockBRCM2070HIDMouse"
+            ],
+            "value": {
+              "CFBundleIdentifier": "com.apple.kpi.iokit",
+              "IOClass": "IOService",
+              "IOProbeScore": 100000,
+              "IOProviderClass": "IOUSBHostInterface",
+              "bConfigurationValue": 1,
+              "bInterfaceNumber": 0,
+              "idProduct": 33291,
+              "idVendor": 1452
+            }
+          },
+          "reason": "Prevent BRCM2070 Bluetooth USB HID mouse proxy interface from stalling IOHIDFamily on Darwin 27"
+        }
+      ],
+      "holds": "ours"
+    },
+    {
+      "path": "EFI/OC/config.plist",
+      "origin": {
+        "kind": "opencore",
+        "name": "OpenCore config.plist"
+      },
+      "ops": [
+        {
+          "id": "sandy-bridge-low-dma-patch",
+          "op": "opencore.kernel-patch",
+          "args": {
+            "entry": {
+              "Arch": "x86_64",
+              "Base": "",
+              "Comment": "XNU _IOKernelAllocateWithPhysicalRestrict: Enforce <4GB single-page DMA without KMA_LOMEM",
+              "Count": 1,
+              "Enabled": true,
+              "Find": {
+                "$data": "SInQSMHoIHQfiwU="
+              },
+              "Identifier": "kernel",
+              "Limit": 0,
+              "Mask": {
+                "$data": ""
+              },
+              "MaxKernel": "",
+              "MinKernel": "27.2.0",
+              "Replace": {
+                "$data": "SIXSDx9AAHQfiwU="
+              },
+              "ReplaceMask": {
+                "$data": ""
+              },
+              "Skip": 0
+            }
+          },
+          "reason": "Enforces sub-4 GB single-page DMA on Darwin 27 for Sandy Bridge Intel HD 3000 with 16 GB RAM"
+        },
+        {
+          "id": "iohidfamily-usb-topcase-panic",
+          "op": "opencore.kernel-patch",
+          "args": {
+            "entry": {
+              "Arch": "x86_64",
+              "Base": "__ZN11IOHIDDevice12didTerminateEP9IOServicejPb",
+              "Comment": "IOHIDFamily USB topcase panic",
+              "Count": 0,
+              "Enabled": true,
+              "Find": {
+                "$data": ""
+              },
+              "Identifier": "com.apple.iokit.IOHIDFamily",
+              "Limit": 0,
+              "Mask": {
+                "$data": ""
+              },
+              "MaxKernel": "",
+              "MinKernel": "25.0.0",
+              "Replace": {
+                "$data": "uAEAAADD"
+              },
+              "ReplaceMask": {
+                "$data": ""
+              },
+              "Skip": 0
+            }
+          },
+          "reason": "Avoids an IOHIDFamily termination panic when MacBookPro8,2 legacy USB top-case drivers attach"
+        },
+        {
+          "id": "show-picker",
+          "op": "opencore.set",
+          "args": {
+            "key": [
+              "Misc",
+              "Boot",
+              "ShowPicker"
+            ],
+            "value": true
+          },
+          "reason": "Shows OpenCore boot picker on MacBookPro8,2 for volume and recovery selection"
+        },
+        {
+          "id": "picker-timeout",
+          "op": "opencore.set",
+          "args": {
+            "key": [
+              "Misc",
+              "Boot",
+              "Timeout"
+            ],
+            "value": 5
+          },
+          "reason": "Sets a 5-second graphical boot picker timeout on MacBookPro8,2"
+        },
+        {
+          "id": "disable-iomapper",
+          "op": "opencore.set",
+          "args": {
+            "key": [
+              "Kernel",
+              "Quirks",
+              "DisableIoMapper"
+            ],
+            "value": true
+          },
+          "reason": "Disables Apple VT-d IOMapper on Sandy Bridge MacBookPro8,2 for Darwin 27 DMA stability"
+        },
+        {
+          "id": "release-usb-ownership",
+          "op": "opencore.set",
+          "args": {
+            "key": [
+              "UEFI",
+              "Quirks",
+              "ReleaseUsbOwnership"
+            ],
+            "value": true
+          },
+          "reason": "Releases Apple EHCI firmware ownership so external USB boots do not stall on MacBookPro8,2"
+        },
+        {
+          "id": "wifi-country-us",
+          "op": "opencore.set",
+          "args": {
+            "key": [
+              "DeviceProperties",
+              "Add",
+              "PciRoot(0x0)/Pci(0x1c,0x1)/Pci(0x0,0x0)",
+              "brcmfx-country"
+            ],
+            "value": "US"
+          },
+          "reason": "Sets Broadcom BCM4331 regulatory country code on MacBookPro8,2"
+        },
+        {
+          "id": "mbp82-boot-args",
+          "op": "plist.set",
+          "args": {
+            "key": [
+              "NVRAM",
+              "Add",
+              "7C436110-AB2A-4BBB-A880-FE41995C9F82",
+              "boot-args"
+            ],
+            "value": "keepsyms=1 -lilubetaall ipc_control_port_options=0 amfi_get_out_of_my_way=1 amfi_force_policy=8 auxKCAtBoot=false -crypt_force_avx -no_compat_check dart=0"
+          },
+          "arg_reasons": {
+            "-crypt_force_avx": "Forces AVX1.0 crypto routines on Sandy Bridge CPUs lacking AVX2",
+            "-lilubetaall": "Loads Lilu and plug-ins on Darwin 27",
+            "-no_compat_check": "Bypasses board-id check for Mac-94245A3940C91C80",
+            "amfi_force_policy=8": "Preserves default dyld env-var restrictions for entitled binaries",
+            "amfi_get_out_of_my_way=1": "Allows ad-hoc signed hao x86_64 launcher stubs",
+            "auxKCAtBoot=false": "Skips runtime AuxKC rebuild on Darwin 27 x86_64",
+            "dart=0": "Disables DMAR remapping on Sandy Bridge chipset",
+            "ipc_control_port_options=0": "Relaxes IPC control-port policy with lowered SIP",
+            "keepsyms=1": "Retains kernel symbols in panic reports"
+          },
+          "reason": "Adds Sandy Bridge AVX1.0 crypto, board-id compatibility, and DMAR flags onto hao-opencore's Darwin 27 boot-args"
+        },
+        {
+          "id": "default-dgpu-power-prefs",
+          "op": "opencore.set",
+          "args": {
+            "key": [
+              "NVRAM",
+              "Add",
+              "FA4CE28D-B62F-4C99-9CC3-6815686E30F9",
+              "gpu-power-prefs"
+            ],
+            "value": {
+              "$data": "AAAAAA=="
+            }
+          },
+          "reason": "Defaults MacBookPro8,2 GMUX boot power routing to discrete AMD Radeon HD 6490M (overridden to 01000000 when --gpu igpu is selected)"
+        },
+        {
+          "id": "default-dgpu-policy",
+          "op": "opencore.set",
+          "args": {
+            "key": [
+              "NVRAM",
+              "Add",
+              "7C436110-AB2A-4BBB-A880-FE41995C9F82",
+              "gpu-policy"
+            ],
+            "value": {
+              "$data": "AQ=="
+            }
+          },
+          "reason": "Aligns AppleMuxControl boot GPU policy with exclusive dGPU default"
+        },
+        {
+          "id": "delete-stale-gpu-power-prefs",
+          "op": "opencore.set",
+          "args": {
+            "key": [
+              "NVRAM",
+              "Delete",
+              "FA4CE28D-B62F-4C99-9CC3-6815686E30F9"
+            ],
+            "value": [
+              "gpu-power-prefs"
+            ]
+          },
+          "reason": "Clears prior GMUX gpu-power-prefs NVRAM value before writing the selected exclusive GPU mode"
+        },
+        {
+          "id": "delete-stale-apple-nvram",
+          "op": "opencore.set",
+          "args": {
+            "key": [
+              "NVRAM",
+              "Delete",
+              "7C436110-AB2A-4BBB-A880-FE41995C9F82"
+            ],
+            "value": [
+              "boot-args",
+              "csr-active-config",
+              "gpu-policy"
+            ]
+          },
+          "reason": "Clears stored boot-args, csr-active-config, and gpu-policy before applying image NVRAM settings"
+        }
+      ],
+      "holds": "ours"
+    }
+  ]
+}

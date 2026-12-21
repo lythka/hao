@@ -2,13 +2,98 @@
  "format": 1,
  "about": "hao detect: which OCLP patch sets a PCI device implies, used only when no recorded OCLP profile (release/host-tools/oclp-hardware/profiles) names the Mac's model. OCLP's own detection is the authority; these rules cover the devices of the proven MacBookPro9,2 and say so in the profile (patchsets_source).",
  "rules": [
-  {"role": "gpu", "class": "0300", "vendor": "8086", "devices": ["0152", "0156", "015a", "0162", "0166", "016a"],
+  {
+   "role": "gpu",
+   "class": "0300",
+   "vendor": "8086",
+   "devices": [
+    "0152",
+    "0156",
+    "015a",
+    "0162",
+    "0166",
+    "016a"
+   ],
    "family": "Intel Ivy Bridge (HD 2500/4000)",
-   "patchsets": ["Metal 3802 Common", "Metal 3802 .metallibs Tahoe", "Big Sur GVA", "Monterey OpenCL",
-                 "Big Sur OpenCL", "Tahoe Graphics", "Intel Ivy Bridge"]},
-  {"role": "wifi", "class": "0280", "vendor": "14e4", "devices": ["4331"],
-   "family": "Broadcom BCM4331", "patchsets": ["Modern Wireless Common"]},
-  {"role": "audio", "class": "0403", "vendor": "8086", "devices": ["1e20"],
-   "family": "Intel 7 Series HDA", "patchsets": ["Modern Audio"]}
+   "patchsets": [
+    "Metal 3802 Common",
+    "Metal 3802 .metallibs Tahoe",
+    "Big Sur GVA",
+    "Monterey OpenCL",
+    "Big Sur OpenCL",
+    "Tahoe Graphics",
+    "Intel Ivy Bridge"
+   ]
+  },
+  {
+   "role": "wifi",
+   "class": "0280",
+   "vendor": "14e4",
+   "devices": [
+    "4331"
+   ],
+   "family": "Broadcom BCM4331",
+   "patchsets": [
+    "Modern Wireless Common"
+   ]
+  },
+  {
+   "role": "audio",
+   "class": "0403",
+   "vendor": "8086",
+   "devices": [
+    "1e20"
+   ],
+   "family": "Intel 7 Series HDA",
+   "patchsets": [
+    "Modern Audio"
+   ]
+  },
+  {
+   "role": "gpu",
+   "class": "0300",
+   "vendor": "8086",
+   "devices": [
+    "0102",
+    "0106",
+    "010a",
+    "0112",
+    "0116",
+    "0122",
+    "0126"
+   ],
+   "family": "Intel Sandy Bridge (HD 2000/3000)",
+   "patchsets": [
+    "Non-Metal Common",
+    "Intel Sandy Bridge"
+   ]
+  },
+  {
+   "role": "gpu",
+   "class": "0300",
+   "vendor": "1002",
+   "devices": [
+    "6760",
+    "6740",
+    "6741"
+   ],
+   "family": "AMD TeraScale 2 (Radeon HD 6490M/6750M/6770M)",
+   "patchsets": [
+    "Non-Metal Common",
+    "AMD TeraScale 2"
+   ]
+  },
+  {
+   "role": "audio",
+   "class": "0403",
+   "vendor": "8086",
+   "devices": [
+    "1c20"
+   ],
+   "family": "Intel 6 Series HDA",
+   "patchsets": [
+    "Modern Audio"
+   ]
+  }
  ]
 }

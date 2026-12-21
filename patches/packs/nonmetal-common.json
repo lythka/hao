@@ -1,0 +1,19 @@
+{
+ "format": 1,
+ "description": "Non-Metal OpenGL graphics compatibility layer (SkyLight, QuartzCore, BackBoard touch-delivery stub) for macOS 27 on pre-Metal Macs.",
+ "detect": {
+  "oclp_patchsets": [
+   "Non-Metal Common"
+  ]
+ },
+ "oclp_patchsets": [
+  "Non-Metal Common"
+ ],
+ "phase": "installer",
+ "proven_on": [
+  "MacBookPro8,2"
+ ],
+ "layer": "platform",
+ "kind": "gpu",
+ "platform": "apple-intel"
+}

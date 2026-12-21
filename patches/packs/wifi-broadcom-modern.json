@@ -3,15 +3,18 @@
  "description": "Broadcom Wi-Fi supported by OCLP Modern Wireless.",
  "detect": {
   "oclp_patchsets": [
-   "Modern Wireless Common"
+   "Modern Wireless Common",
+   "Legacy Wireless Extended"
   ]
  },
  "oclp_patchsets": [
-  "Modern Wireless Common"
+  "Modern Wireless Common",
+  "Legacy Wireless Extended"
  ],
  "phase": "live-capable",
  "proven_on": [
-  "MacBookPro9,2"
+  "MacBookPro9,2",
+  "MacBookPro8,2"
  ],
  "layer": "platform",
  "kind": "wifi",

@@ -1,0 +1,6 @@
+# MacBookPro8,2 early display and wired-network roots.
+com.apple.driver.AppleIntelSNBGraphicsFB
+com.apple.driver.AppleIntelHD3000Graphics
+com.apple.kext.AMD6000Controller
+com.apple.kext.AMDLegacyFramebuffer
+com.apple.iokit.AppleBCM5701Ethernet

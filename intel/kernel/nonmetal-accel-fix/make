@@ -1,0 +1,57 @@
+#!/bin/sh
+# Build NonMetalAccelFix.kext (Lilu plugin) for x86_64 macOS 10.14+ / Darwin 27+.
+#   build/make LILU_DIR MACKERNELSDK_DIR OUT_KEXT_DIR
+set -eu
+LILU_DIR=${1:?path to Lilu checkout}
+SDK_DIR=${2:?path to MacKernelSDK checkout}
+OUT_KEXT=${3:?output path for NonMetalAccelFix.kext}
+HERE=$(cd "$(dirname "$0")" && pwd)
+
+PLUGIN_START=$(find "$LILU_DIR" -name plugin_start.cpp | head -n 1)
+LILU_INC=$(dirname "$(find "$LILU_DIR" -name kern_api.hpp | head -n 1)")/..
+HOST_SDK=$(xcrun --show-sdk-path 2>/dev/null || echo /Library/Developer/CommandLineTools/SDKs/MacOSX.sdk)
+
+KMOD_DIR=""
+for d in "$SDK_DIR/Library/universal" "$SDK_DIR/Library/x86_64" "$SDK_DIR/Library" "$SDK_DIR/usr/lib" "$HOST_SDK/usr/lib"; do
+  if [ -f "$d/libkmodc++.a" ]; then
+    KMOD_DIR="$d"
+    break
+  fi
+done
+[ -n "$KMOD_DIR" ] || { echo "ERROR: libkmodc++.a not found" >&2; exit 1; }
+
+W=$(mktemp -d /tmp/nonmetal-accel-fix.XXXXXX)
+trap 'rm -rf "$W"' EXIT
+
+INC_FLAGS="-I$LILU_INC -I$SDK_DIR/Headers -I$HOST_SDK/System/Library/Frameworks/Kernel.framework/Headers -I$HERE"
+[ -d "$SDK_DIR/Headers/bsd" ] && INC_FLAGS="$INC_FLAGS -I$SDK_DIR/Headers/bsd"
+
+COMMON_C="-arch x86_64 -mmacosx-version-min=10.14 -mkernel -Os -fno-builtin -fno-common -fno-stack-protector -mno-red-zone -mcmodel=kernel -DKERNEL -DKERNEL_PRIVATE -DDRIVER_PRIVATE -DAPPLE -DNeXT -DX86_64 -DDEBUG=0 -DPRODUCT_NAME=NonMetalAccelFix -DMODULE_VERSION=1.0.14"
+
+# shellcheck disable=SC2086
+clang++ $COMMON_C -std=c++17 -fapple-kext -nostdinc -fno-exceptions -fno-rtti -fno-threadsafe-statics -msoft-float   -I"$SDK_DIR/Headers" -I"$LILU_INC" -c "$PLUGIN_START" -o "$W/plugin_start.o"
+# shellcheck disable=SC2086
+clang $COMMON_C $INC_FLAGS -c "$HERE/kext_info.c" -o "$W/kext_info.o"
+# shellcheck disable=SC2086
+clang++ $COMMON_C -std=c++17 -fapple-kext -fno-exceptions -fno-rtti -fno-threadsafe-statics   $INC_FLAGS -c "$HERE/NonMetalAccelFix.cpp" -o "$W/NonMetalAccelFix.o"
+
+KMOD_LIBS="-L$KMOD_DIR -lkmodc++ -lkmod"
+[ -f "$KMOD_DIR/libcc_kext.a" ] && KMOD_LIBS="$KMOD_LIBS -lcc_kext"
+
+rm -rf "$OUT_KEXT"
+mkdir -p "$OUT_KEXT/Contents/MacOS"
+cp "$HERE/Info.plist" "$OUT_KEXT/Contents/Info.plist"
+plutil -lint "$OUT_KEXT/Contents/Info.plist" >/dev/null
+
+# shellcheck disable=SC2086
+clang++ -arch x86_64 -mmacosx-version-min=10.14 -mkernel -nostdlib -Xlinker -kext   "$W/NonMetalAccelFix.o" "$W/plugin_start.o" "$W/kext_info.o" $KMOD_LIBS   -o "$OUT_KEXT/Contents/MacOS/NonMetalAccelFix"
+
+BIN="$OUT_KEXT/Contents/MacOS/NonMetalAccelFix"
+nm "$BIN" | grep -qE ' [A-TV-Za-tv-z] _NonMetalAccelFix_?config$' || { echo "ERROR: missing Lilu config symbol" >&2; exit 1; }
+nm "$BIN" | grep -qE ' [Tt] __start$' || { echo "ERROR: missing __start symbol" >&2; exit 1; }
+nm "$BIN" | grep -qE ' [Tt] __stop$' || { echo "ERROR: missing __stop symbol" >&2; exit 1; }
+if nm -u "$BIN" | grep -E '(^|_)(NonMetalAccelFix|PRODUCT_NAME|_start$|_stop$|_cxa_guard|_stack_chk)' >&2; then
+  echo "ERROR: forbidden undefined symbol in $BIN" >&2
+  exit 1
+fi
+echo "Built $OUT_KEXT cleanly"

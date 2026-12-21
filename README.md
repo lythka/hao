@@ -51,12 +51,19 @@ Intel Macs are untested. Tested with macOS 27.2.1 (26B131).
 | Mac | Status |
 |---|---|
 | MacBook Pro 13-inch, Mid 2012 (MacBookPro9,2) | Proven: hao is developed and tested on it |
+| MacBook Pro 15-inch, Early 2011 (MacBookPro8,2) | Experimental (`mbp82-26B131`, verified on 26B131/25G342): non-Metal OpenGL desktop via `QuartzCor2`/`SkyLght2`, `libGLVMPlugin32023.dylib`, and `NonMetalAccelFix.kext` v1.0.14 with exclusive `--gpu {dgpu,igpu}` selection (see known issues below) |
 | Any Intel machine with software graphics (the `generic` image) | Experimental in v0.0.1: not yet shown working on this release |
 | The `blank` image (the macOS 27 layer alone, no drivers of any machine) | Experimental in v0.0.1: never built or started |
 | Other Intel Macs and PCs (hackintoshes) | Untested: try it on a Mac you can erase, and tell us what happened |
 
 The generic image is for virtual machines and non-Apple PCs. It is not for Mac hardware: on a Mac, use its model's image (today only the MacBook Pro, Mid 2012).
 Broader preliminary support for other Intel Macs and PCs is planned for v0.0.2.
+
+**Known issues on MacBookPro8,2 (`mbp82-26B131`):**
+- **Display brightness in `--gpu igpu` mode:** Display brightness cannot be adjusted interactively when booted on the Intel HD 3000 (the panel stays at the boot GMUX brightness level; lid-close and display-sleep GMUX backlight shutoff and wake work).
+- **Control Center and menu bar sliders:** Control Center can be finicky to expand, and adjusting the volume or display brightness sliders in either GPU mode (`dgpu` or `igpu`) causes Control Center or the menu bar to crash.
+- **Pop-up hit-testing alignment:** Touch and click targets for certain pop-ups do not align with their rendered positions in some windows.
+- **Dual-GPU and non-Metal limits:** Dynamic runtime GMUX switching is disabled (choose `--gpu dgpu` or `--gpu igpu`), and Metal-only apps without an OpenGL or CoreGraphics fallback are unsupported.
 
 A Mac needs an Intel CPU with SSE4.2 and POPCNT (Core i, 2008 and later): Core 2 Duo Macs cannot run hao-runtime. If
 you try another Mac, run `hao report` and attach the file to a

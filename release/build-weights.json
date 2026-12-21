@@ -29,7 +29,8 @@
   "hao_runtime_fold_catalog": 0.8,
   "live_text_framework": 3.9,
   "metal_compiler_compat": 0.05,
-  "metal27_installed": 5
+  "metal27_installed": 5,
+  "oclp_hardware_mbp82": 0.5
  },
  "estimated": [
   "qemu_reference_efi",

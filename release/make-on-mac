@@ -564,16 +564,26 @@ def steps(r, fs, a):
     def kc_builder():
         r.sh(*PY, 'release/unpack/kc-builder', P('tahoe_kc_builder').parent, '--inputs', find(fs, 'tahoe_kc_builder'))
 
-    def oclp_hardware():
+    hw_row = (a.get('inputs') or {}).get('hardware') or 'oclp_hardware'
+
+    def build_oclp_hardware(row_name, profile_path=None):
         tools = r.work / 'oclp'
         tools.mkdir(exist_ok=True)
         if not r.dry:
             with tarfile.open(I('oclp_source')) as t:
                 t.extract(t.getmember('payloads/Tools/RSRRepair'), tools, filter='data')
         # PatcherSupportPkg's image is encrypted with the passphrase OCLP itself mounts it with (its public source)
-        psp = r.mount(I('psp_2.0.5'), 'psp', passphrase='password')
+        mnt_name = 'psp' if row_name == 'oclp_hardware' else ('psp-' + row_name)
+        psp = r.mount(I('psp_2.0.5'), mnt_name, passphrase='password')
+        extra = ['--profile', profile_path] if profile_path else []
         r.sh(*PY, 'release/host-tools/oclp-hardware/oclp-hardware', 'build', '--psp-root', psp, '--psp-archive', I('psp_2.0.5'),
-             '--rsr-repair', tools / 'payloads/Tools/RSRRepair', '--out', P('oclp_hardware'))
+             '--rsr-repair', tools / 'payloads/Tools/RSRRepair', '--out', P(row_name), *extra)
+
+    def oclp_hardware():
+        target = a.get('target')
+        profile = TOP / 'release/host-tools/oclp-hardware/profiles' / (target + '.json') if target else None
+        prof_arg = profile if (profile and profile.is_file() and target != 'mbp92') else None
+        build_oclp_hardware(hw_row, prof_arg)
 
     def qemu_reference():
         out = P('qemu_reference_efi')
@@ -727,7 +737,7 @@ def steps(r, fs, a):
         completions += [(['metal27_installed'], metal27)]
     return [(['golden_gate_userspace'], gg_userspace), (['golden_gate_basesystem'], gg_basesystem),
             (['golden_gate_installer_art'], installer_art), (['darwin27_kernel'], kernel), (['python_site'], python_site),
-            (['oclp_hardware'], oclp_hardware), (['qemu_reference_efi'], qemu_reference), (DONOR_ROWS, donors), (['tahoe_kc_builder'], kc_builder),
+            ([hw_row], oclp_hardware), *[([f'oclp_hardware_{hp.stem}'], (lambda rn=f'oclp_hardware_{hp.stem}', pp=hp: lambda: build_oclp_hardware(rn, pp))()) for hp in sorted((TOP / 'release/host-tools/oclp-hardware/profiles').glob('*.json')) if hp.stem not in ('mbp92', 'generic') and f'oclp_hardware_{hp.stem}' != hw_row], (['qemu_reference_efi'], qemu_reference), (DONOR_ROWS, donors), (['tahoe_kc_builder'], kc_builder),
             (['hello_metallib_golden_gate', 'metallib_repairs_golden_gate'], metallibs),
             (['metal_quad_runtime_golden_gate'], quad)] + completions
 

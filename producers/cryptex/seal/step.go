@@ -160,6 +160,10 @@ func stopped(err error, left, do string) error {
 // staging golden-gate-userspace.json strictly into stageDir and returning the Preboot
 // SystemVersion.plist targets for disk/image to copy.
 func PrepareToStage(ctx context.Context, sysDir, rosettaDir, recipeDir, group, stageDir string) (*producer.CryptexPreparePlan, error) {
+	return PrepareToStageForTarget(ctx, sysDir, rosettaDir, recipeDir, group, stageDir, cachefix.Target{})
+}
+
+func PrepareToStageForTarget(ctx context.Context, sysDir, rosettaDir, recipeDir, group, stageDir string, target cachefix.Target) (*producer.CryptexPreparePlan, error) {
 	if group == "" || strings.Contains(group, "/") || group == "." || group == ".." {
 		return nil, halt(5, "invalid target volume group")
 	}
@@ -167,7 +171,7 @@ func PrepareToStage(ctx context.Context, sysDir, rosettaDir, recipeDir, group, s
 	if err != nil {
 		return nil, err
 	}
-	data, err := loadPrespecialization(recipeDir)
+	data, err := loadPrespecializationForTarget(recipeDir, target)
 	if err != nil {
 		return nil, err
 	}
@@ -842,7 +846,7 @@ func (s *Step) repair(ctx context.Context, dyld, arm64e string, counts *pyjson.O
 			return err
 		}
 	}
-	data, err := loadPrespecialization(s.Recipe)
+	data, err := loadPrespecializationForTarget(s.Recipe, s.Target)
 	if err != nil {
 		return err
 	}
@@ -1014,6 +1018,33 @@ func (s *Step) arch() string {
 // loadPrespecialization loads the staged prespecialization mapping by canonical role filename
 // ("prespecialization.json"), falling back to a unique legacy "prespecialization-*.json" file
 // so build numbers are never hardcoded in producer code.
+func loadPrespecializationForTarget(recipeDir string, target cachefix.Target) (cachefix.Prespecialization, error) {
+	data, err := loadPrespecialization(recipeDir)
+	if err != nil || len(target.Data) == 0 {
+		return data, err
+	}
+	var td struct {
+		Extra []string `json:"prespecialization_extra"`
+	}
+	if json.Unmarshal(target.Data, &td) != nil || len(td.Extra) == 0 {
+		return data, nil
+	}
+	for _, prof := range td.Extra {
+		if prof == "" || strings.ContainsAny(prof, "/\\") || prof == "." || prof == ".." {
+			return data, fmt.Errorf("invalid prespecialization_extra profile %q", prof)
+		}
+		extraPath := filepath.Join(recipeDir, "prespecialization-"+prof+".json")
+		var extra cachefix.Prespecialization
+		if err := readJSON(extraPath, &extra); err != nil {
+			return data, err
+		}
+		if err := data.MergeExtra(&extra); err != nil {
+			return data, err
+		}
+	}
+	return data, nil
+}
+
 func loadPrespecialization(recipeDir string) (cachefix.Prespecialization, error) {
 	var data cachefix.Prespecialization
 	canonical := filepath.Join(recipeDir, "prespecialization.json")

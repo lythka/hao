@@ -1,0 +1,477 @@
+{
+ "model": "MacBookPro8,2",
+ "board_id": "Mac-94245A3940C91C80",
+ "gpu": "Intel HD Graphics 3000 (Sandy Bridge) + AMD Radeon HD 6490M (TeraScale 2)",
+ "facts": {
+  "gpu": [
+   "intel-snb",
+   "amd-terascale"
+  ],
+  "firmware": "none",
+  "note": "Checked against recipe requires (docs/requires.md) along with oclp_hardware_profile CPU flags."
+ },
+ "oclp_hardware_profile": {
+  "format": 1,
+  "sources": {
+   "model, board_id, firmware_vendor, pci": "IODeviceTree of a MacBookPro8,2 (ioreg -p IODeviceTree -l -a)",
+   "cpu.name, cpu.flags": "sysctl machdep.cpu.brand_string and machdep.cpu.features on a MacBookPro8,2 (i7-2635QM, no AVX2/F16C)",
+   "third_party_sata_ssd": "Third-party SATA SSD (affects OpenCore build only)",
+   "t1_chip": "No 2011 Mac has a T1 chip"
+  },
+  "model": "MacBookPro8,2",
+  "board_id": "Mac-94245A3940C91C80",
+  "firmware_vendor": "Apple",
+  "cpu": {
+   "name": "Intel(R) Core(TM) i7-2635QM CPU @ 2.00GHz",
+   "flags": [
+    "ACPI",
+    "AES",
+    "APIC",
+    "AVX1.0",
+    "CLFSH",
+    "CMOV",
+    "CX16",
+    "CX8",
+    "DE",
+    "DS",
+    "DSCPL",
+    "DTES64",
+    "EST",
+    "FPU",
+    "FXSR",
+    "HTT",
+    "IBRS",
+    "L1DF",
+    "MCA",
+    "MCE",
+    "MDCLEAR",
+    "MMX",
+    "MON",
+    "MSR",
+    "MTRR",
+    "OSXSAVE",
+    "PAE",
+    "PAT",
+    "PBE",
+    "PCID",
+    "PCLMULQDQ",
+    "PDCM",
+    "PGE",
+    "POPCNT",
+    "PSE",
+    "PSE36",
+    "SEP",
+    "SS",
+    "SSBD",
+    "SSE",
+    "SSE2",
+    "SSE3",
+    "SSE4.1",
+    "SSE4.2",
+    "SSSE3",
+    "STIBP",
+    "TM",
+    "TM2",
+    "TPR",
+    "TSC",
+    "TSCTMR",
+    "VME",
+    "VMX",
+    "X2APIC",
+    "XSAVE"
+   ],
+   "leafs": []
+  },
+  "ambient_light_sensor": true,
+  "pcie_webcam": false,
+  "t1_chip": false,
+  "third_party_sata_ssd": true,
+  "oclp_patch_sets_record": [
+   "Non-Metal Common",
+   "Non-Metal IOAccelerator Common",
+   "High Sierra GVA",
+   "AMD TeraScale Common",
+   "Intel Sandy Bridge",
+   "AMD TeraScale 2",
+   "Legacy Wireless",
+   "Legacy Wireless Extended",
+   "Modern Audio"
+  ],
+  "pci": [
+   {
+    "name": "MCHC",
+    "vendor_id": "0x8086",
+    "device_id": "0x0104",
+    "class_code": "0x060000",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/MCHC@0",
+    "pci_path": "PciRoot(0x0)/Pci(0x0,0x0)"
+   },
+   {
+    "name": "P0P2",
+    "vendor_id": "0x8086",
+    "device_id": "0x0101",
+    "class_code": "0x060400",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/P0P2@10000",
+    "pci_path": "PciRoot(0x0)/Pci(0x1,0x0)"
+   },
+   {
+    "name": "GFX0",
+    "vendor_id": "0x1002",
+    "device_id": "0x6760",
+    "class_code": "0x030000",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/P0P2@10000/GFX0@0",
+    "pci_path": "PciRoot(0x0)/Pci(0x1,0x0)/Pci(0x0,0x0)",
+    "model": "AMD Radeon HD 6490M"
+   },
+   {
+    "name": "HDAU",
+    "vendor_id": "0x1002",
+    "device_id": "0xaa98",
+    "class_code": "0x040300",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/P0P2@10000/HDAU@1",
+    "pci_path": "PciRoot(0x0)/Pci(0x1,0x0)/Pci(0x0,0x1)"
+   },
+   {
+    "name": "PEG1",
+    "vendor_id": "0x8086",
+    "device_id": "0x0105",
+    "class_code": "0x060400",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/PEG1@10001",
+    "pci_path": "PciRoot(0x0)/Pci(0x1,0x1)"
+   },
+   {
+    "name": "UPSB",
+    "vendor_id": "0x8086",
+    "device_id": "0x1513",
+    "class_code": "0x060400",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/PEG1@10001/UPSB@0",
+    "pci_path": "PciRoot(0x0)/Pci(0x1,0x1)/Pci(0x0,0x0)"
+   },
+   {
+    "name": "DSB0",
+    "vendor_id": "0x8086",
+    "device_id": "0x1513",
+    "class_code": "0x060400",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/PEG1@10001/UPSB@0/DSB0@0",
+    "pci_path": "PciRoot(0x0)/Pci(0x1,0x1)/Pci(0x0,0x0)/Pci(0x0,0x0)"
+   },
+   {
+    "name": "NHI0",
+    "vendor_id": "0x8086",
+    "device_id": "0x1513",
+    "class_code": "0x088000",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/PEG1@10001/UPSB@0/DSB0@0/NHI0@0",
+    "pci_path": "PciRoot(0x0)/Pci(0x1,0x1)/Pci(0x0,0x0)/Pci(0x0,0x0)/Pci(0x0,0x0)"
+   },
+   {
+    "name": "DSB1",
+    "vendor_id": "0x8086",
+    "device_id": "0x1513",
+    "class_code": "0x060400",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/PEG1@10001/UPSB@0/DSB1@30000",
+    "pci_path": "PciRoot(0x0)/Pci(0x1,0x1)/Pci(0x0,0x0)/Pci(0x3,0x0)"
+   },
+   {
+    "name": "DSB2",
+    "vendor_id": "0x8086",
+    "device_id": "0x1513",
+    "class_code": "0x060400",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/PEG1@10001/UPSB@0/DSB2@40000",
+    "pci_path": "PciRoot(0x0)/Pci(0x1,0x1)/Pci(0x0,0x0)/Pci(0x4,0x0)"
+   },
+   {
+    "name": "DSB3",
+    "vendor_id": "0x8086",
+    "device_id": "0x1513",
+    "class_code": "0x060400",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/PEG1@10001/UPSB@0/DSB3@50000",
+    "pci_path": "PciRoot(0x0)/Pci(0x1,0x1)/Pci(0x0,0x0)/Pci(0x5,0x0)"
+   },
+   {
+    "name": "DSB4",
+    "vendor_id": "0x8086",
+    "device_id": "0x1513",
+    "class_code": "0x060400",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/PEG1@10001/UPSB@0/DSB4@60000",
+    "pci_path": "PciRoot(0x0)/Pci(0x1,0x1)/Pci(0x0,0x0)/Pci(0x6,0x0)"
+   },
+   {
+    "name": "IGPU",
+    "vendor_id": "0x8086",
+    "device_id": "0x0116",
+    "class_code": "0x030000",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/IGPU@20000",
+    "pci_path": "PciRoot(0x0)/Pci(0x2,0x0)",
+    "model": "Intel HD Graphics 3000"
+   },
+   {
+    "name": "pci8086,1c3a",
+    "vendor_id": "0x8086",
+    "device_id": "0x1c3a",
+    "class_code": "0x078000",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/pci8086,1c3a@16",
+    "pci_path": "PciRoot(0x0)/Pci(0x16,0x0)"
+   },
+   {
+    "name": "UHC5",
+    "vendor_id": "0x8086",
+    "device_id": "0x1c2c",
+    "class_code": "0x0c0300",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/UHC5@1a0000",
+    "pci_path": "PciRoot(0x0)/Pci(0x1a,0x0)"
+   },
+   {
+    "name": "EHC2",
+    "vendor_id": "0x8086",
+    "device_id": "0x1c2d",
+    "class_code": "0x0c0320",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/EHC2@1a0007",
+    "pci_path": "PciRoot(0x0)/Pci(0x1a,0x7)"
+   },
+   {
+    "name": "HDEF",
+    "vendor_id": "0x8086",
+    "device_id": "0x1c20",
+    "class_code": "0x040300",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/HDEF@1b0000",
+    "pci_path": "PciRoot(0x0)/Pci(0x1b,0x0)"
+   },
+   {
+    "name": "RP01",
+    "vendor_id": "0x8086",
+    "device_id": "0x1c10",
+    "class_code": "0x060400",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/RP01@1c0000",
+    "pci_path": "PciRoot(0x0)/Pci(0x1c,0x0)"
+   },
+   {
+    "name": "GIGE",
+    "vendor_id": "0x14e4",
+    "device_id": "0x16b4",
+    "class_code": "0x020000",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/RP01@1c0000/GIGE@0",
+    "pci_path": "PciRoot(0x0)/Pci(0x1c,0x0)/Pci(0x0,0x0)"
+   },
+   {
+    "name": "SDXC",
+    "vendor_id": "0x14e4",
+    "device_id": "0x16bc",
+    "class_code": "0x080501",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/RP01@1c0000/SDXC@1",
+    "pci_path": "PciRoot(0x0)/Pci(0x1c,0x0)/Pci(0x0,0x1)"
+   },
+   {
+    "name": "RP02",
+    "vendor_id": "0x8086",
+    "device_id": "0x1c12",
+    "class_code": "0x060400",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/RP02@1c0001",
+    "pci_path": "PciRoot(0x0)/Pci(0x1c,0x1)"
+   },
+   {
+    "name": "ARPT",
+    "vendor_id": "0x14e4",
+    "device_id": "0x4331",
+    "class_code": "0x028000",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/RP02@1c0001/ARPT@0",
+    "pci_path": "PciRoot(0x0)/Pci(0x1c,0x1)/Pci(0x0,0x0)"
+   },
+   {
+    "name": "RP03",
+    "vendor_id": "0x8086",
+    "device_id": "0x1c14",
+    "class_code": "0x060400",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/RP03@1c0002",
+    "pci_path": "PciRoot(0x0)/Pci(0x1c,0x2)"
+   },
+   {
+    "name": "FRWR",
+    "vendor_id": "0x11c1",
+    "device_id": "0x5901",
+    "class_code": "0x0c0010",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/RP03@1c0002/FRWR@0",
+    "pci_path": "PciRoot(0x0)/Pci(0x1c,0x2)/Pci(0x0,0x0)"
+   },
+   {
+    "name": "UHC1",
+    "vendor_id": "0x8086",
+    "device_id": "0x1c27",
+    "class_code": "0x0c0300",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/UHC1@1d0000",
+    "pci_path": "PciRoot(0x0)/Pci(0x1d,0x0)"
+   },
+   {
+    "name": "EHC1",
+    "vendor_id": "0x8086",
+    "device_id": "0x1c26",
+    "class_code": "0x0c0320",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/EHC1@1d0007",
+    "pci_path": "PciRoot(0x0)/Pci(0x1d,0x7)"
+   },
+   {
+    "name": "LPCB",
+    "vendor_id": "0x8086",
+    "device_id": "0x1c49",
+    "class_code": "0x060100",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/LPCB@1f0000",
+    "pci_path": "PciRoot(0x0)/Pci(0x1f,0x0)"
+   },
+   {
+    "name": "SATA",
+    "vendor_id": "0x8086",
+    "device_id": "0x1c03",
+    "class_code": "0x010601",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/SATA@1f0002",
+    "pci_path": "PciRoot(0x0)/Pci(0x1f,0x2)"
+   },
+   {
+    "name": "SBUS",
+    "vendor_id": "0x8086",
+    "device_id": "0x1c22",
+    "class_code": "0x0c0500",
+    "acpi_path": "IOACPIPlane:/_SB/PCI0@0/SBUS@1f0003",
+    "pci_path": "PciRoot(0x0)/Pci(0x1f,0x3)"
+   }
+  ]
+ },
+ "efi_build": {
+  "source": "pinned OCLP source and payloads; no installed OCLP application",
+  "settings": {
+   "sip_status": false,
+   "secure_status": false,
+   "serial_settings": "None",
+   "opencore_debug": false,
+   "showpicker": true,
+   "oc_timeout": 5,
+   "disable_mediaanalysisd": true,
+   "boot_efi": false
+  }
+ },
+ "esp": {
+  "path": "store/cache/esp/mbp82-pristine-ESP.tar",
+  "sha256": "-",
+  "note": "base EFI tree built from pinned OCLP source and payloads via efi_build for MacBookPro8,2"
+ },
+ "platform_data": {
+  "opencore_reasons": {
+   "device:PciRoot(0x0)/Pci(0x1,0x0)/Pci(0x0,0x0)": "opencore-mbp82 (exclusive igpu mode): masks discrete AMD Radeon HD 6490M (GFX0) PCI class-code and device-id so dynamic muxing cannot occur",
+   "device:PciRoot(0x0)/Pci(0x1,0x0)/Pci(0x0,0x1)": "opencore-mbp82 (exclusive igpu mode): masks discrete AMD Radeon HD 6490M HDMI audio (HDAU) PCI class-code and device-id so AppleHDAController leaves the Radeon die idle",
+   "device:PciRoot(0x0)/Pci(0x1b,0x0)": "OCLP: HDEF audio layout-id and AppleALC properties for MacBookPro8,2 (Cirrus Logic CS4206A)",
+   "device:PciRoot(0x0)/Pci(0x1c,0x1)/Pci(0x0,0x0)": "opencore-mbp82: sets brcmfx-country=US for the MacBookPro8,2 Broadcom BCM4331 Wi-Fi card",
+   "device:PciRoot(0x0)/Pci(0x2,0x0)": "opencore-mbp82 (exclusive igpu mode): injects AAPL00,DualLink=1 and AAPL00,IgnoreConnection=0 for 15-inch Dual-Link LVDS scanout on Intel HD 3000",
+   "kernel-block:com.apple.driver.AGDCBacklightControl": "opencore-mbp82 (exclusive igpu mode): prevents Darwin 27 AGDCBacklightControl from zeroing GMUX backlight when GFX0 is masked",
+   "kernel-block:com.apple.driver.AppleBacklight": "opencore-mbp82 (exclusive igpu mode): prevents AppleBacklight from overriding GMUX panel brightness on demuxed MacBookPro8,2 (matches OCLP gmux.py)",
+   "kernel-block:com.apple.driver.AppleMuxControl": "opencore-mbp82: disables AppleMuxControl in BootKC so dynamic GMUX switching cannot occur and BootROM gpu-power-prefs routing stays locked",
+   "kernel-patch:SurPlus v1 - PART 1 of 2 - Patch read_erandom (inlined in _early_random)": "OCLP: SurPlus early_random race-condition fix for Sandy Bridge and older CPUs",
+   "kernel-patch:SurPlus v1 - PART 2 of 2 - Patch register_and_init_prng": "OCLP: SurPlus PRNG initialization race-condition fix for Sandy Bridge and older CPUs",
+   "kernel-patch:XNU _IOKernelAllocateWithPhysicalRestrict: Enforce <4GB single-page DMA without KMA_LOMEM": "opencore-mbp82: enforces sub-4 GB single-page DMA on Darwin 27 for Intel HD 3000 (Sandy Bridge)",
+   "kernel-quirk:DisableIoMapper": "opencore-mbp82: disables VT-d DMAR remapping on Sandy Bridge alongside dart=0 to prevent DMA boot stalls on MacBookPro8,2",
+   "kext:ASPP-Override.kext": "OCLP: overrides ACPI_SMC_PlatformPlugin matching for Sandy Bridge CPU power management",
+   "kext:AppleALC.kext": "OCLP (Acidanthera/Jazzzny): HDEF audio codec driver for MacBookPro8,2",
+   "kext:BigSurSDXC.kext": "OCLP: restores Broadcom BCM57765 SDXC card reader support on macOS 12+",
+   "kext:Bluetooth-Spoof.kext": "opencore-mbp82: legacy BRCM2070 Bluetooth spoof and USB HID proxy blocks for MacBookPro8,2",
+   "kext:CatalinaBCM5701Ethernet.kext": "OCLP: restores Broadcom BCM57765 Gigabit Ethernet support on macOS 11+",
+   "kext:ECM-Override.kext": "OCLP (codeless): ECM (USB Ethernet) matching override, no executable",
+   "kext:IGPUDemuxBlocker.kext": "opencore-mbp82 (exclusive igpu mode): codeless IOKit personality blocker (IOProbeScore 100000) claiming ACPI GMUX and backlight nodes before SystemKC AppleMuxControl/AppleBacklight",
+   "kext:NonMetalAccelFix.kext": "golden-gate-nonmetal-accel-fix: Lilu plugin v1.0.14 bridging Darwin 27 IOSurface vtable/lock ABI, IOAcceleratorFamily2 offsets, and MacBookPro8,2 deferred LPC GMUX demux for Intel HD 3000 and AMD TeraScale 2",
+   "kext:USB-Map-Tahoe.kext": "OCLP usb_map.py (codeless): MacBookPro8,2 USB port map for macOS 26+",
+   "kext:USB-Map.kext": "OCLP usb_map.py (codeless): MacBookPro8,2 USB port map",
+   "nvram-add:4D1FDA02-38C7-4A6A-9CC6-4BCCA8B30102:revpatch=sbvmm": "OCLP RestrictEvents: enables VMM board-id compatibility patching on MacBookPro8,2",
+   "nvram-add:7C436110-AB2A-4BBB-A880-FE41995C9F82:bluetoothExternalDongleFailed": "OCLP BlueToolFixup: clears external Bluetooth dongle failure flag for legacy BRCM2070 initialization",
+   "nvram-add:7C436110-AB2A-4BBB-A880-FE41995C9F82:bluetoothInternalControllerInfo": "OCLP BlueToolFixup: initializes legacy internal BRCM2070 Bluetooth controller NVRAM state",
+   "nvram-add:7C436110-AB2A-4BBB-A880-FE41995C9F82:gpu-policy": "opencore-mbp82: aligns AppleMuxControl boot GPU policy with the selected exclusive GPU mode",
+   "nvram-add:FA4CE28D-B62F-4C99-9CC3-6815686E30F9:gpu-power-prefs": "opencore-mbp82: locks MacBookPro8,2 Apple EFI GMUX power-on routing to Intel HD 3000 (0x01000000) or AMD Radeon HD 6490M (0x00000000)",
+   "nvram-delete:7C436110-AB2A-4BBB-A880-FE41995C9F82:bluetoothExternalDongleFailed": "OCLP BlueToolFixup: resets stale bluetoothExternalDongleFailed NVRAM value before Add",
+   "nvram-delete:7C436110-AB2A-4BBB-A880-FE41995C9F82:bluetoothInternalControllerInfo": "OCLP BlueToolFixup: resets stale bluetoothInternalControllerInfo NVRAM value before Add",
+   "nvram-delete:7C436110-AB2A-4BBB-A880-FE41995C9F82:gpu-policy": "opencore-mbp82: clears prior gpu-policy NVRAM entry before applying the exclusive GPU mode",
+   "nvram-delete:FA4CE28D-B62F-4C99-9CC3-6815686E30F9:gpu-power-prefs": "opencore-mbp82: clears prior MacBookPro8,2 GMUX gpu-power-prefs NVRAM entry before applying the exclusive GPU mode",
+   "uefi-quirk:ReleaseUsbOwnership": "opencore-mbp82: releases Apple firmware USB controller ownership so external USB boots do not stall on MacBookPro8,2"
+  },
+  "kext_provenance": {
+   "ASPP-Override.kext": {
+    "files": {
+     "Contents/Info.plist": "42968fa8241b2c210f712558c90a1d7f1c648372ef5f53557fe459a67b00cd6c"
+    },
+    "kind": "oclp-generated",
+    "source": "generated by OCLP efi_builder (pinned fd83bda09 / 3.0.0-rc.5) for MacBookPro8,2; codeless (no executable)"
+   },
+   "AppleALC.kext": {
+    "files": {
+     "Contents/Info.plist": "bca33ba6dc39a6160d6a11c9fa4e2a134f750974ca8c2b9289bdcf2bec8cb2e6",
+     "Contents/MacOS/AppleALC": "a6bad7c9721a900d4cfc9b3d8825b113c0d9b290a49434e28b2f4f506973b3b1"
+    },
+    "kind": "oclp-payload",
+    "source": "bundled in pinned OCLP source fd83bda09 (upstream OCLP 3.0.0-rc.5)"
+   },
+   "BigSurSDXC.kext": {
+    "files": {
+     "Contents/Info.plist": "1f6e8b993238def56f1ae17843cd8f943af03f534ae976a1b7f5e566d2b90565",
+     "Contents/MacOS/BigSurSDXC": "dfb316e5e4ce745da6dbbb7470af1720e6719741e2a900aff3b3114e35060bd7"
+    },
+    "kind": "oclp-payload",
+    "source": "bundled in pinned OCLP source fd83bda09 (upstream OCLP 3.0.0-rc.5)"
+   },
+   "Bluetooth-Spoof.kext": {
+    "kind": "hao",
+    "source": "OCLP Bluetooth-Spoof.kext with BRCM2070 HID proxy personalities added by opencore-mbp82",
+    "files": {}
+   },
+   "CatalinaBCM5701Ethernet.kext": {
+    "files": {
+     "Contents/Info.plist": "e69d2e1ce3ef537aa92c914913bcaf28512d6347205305c7f946aff846263802",
+     "Contents/MacOS/CatalinaBCM5701Ethernet": "636e59d5ea74bee2b945b43d3be4bd720279cf01283bb7ae0331576ef7aa2c69"
+    },
+    "kind": "oclp-payload",
+    "source": "bundled in pinned OCLP source fd83bda09 (upstream OCLP 3.0.0-rc.5)"
+   },
+   "ECM-Override.kext": {
+    "files": {
+     "Contents/Info.plist": "000c9df9b439fa2f66d5d1e76b5f375ecd0ee675f4bd59c9224f4a1688fc8b3c"
+    },
+    "kind": "oclp-generated",
+    "source": "generated by OCLP efi_builder (pinned fd83bda09 / 3.0.0-rc.5) for MacBookPro8,2; codeless (no executable)"
+   },
+   "IGPUDemuxBlocker.kext": {
+    "files": {},
+    "kind": "hao",
+    "source": "codeless IOKit personality blocker generated by opencore-mbp82 in exclusive igpu mode to suppress GMUX and ACPI backlight drivers"
+   },
+   "NonMetalAccelFix.kext": {
+    "files": {},
+    "kind": "hao",
+    "source": "compiled from intel/kernel/nonmetal-accel-fix (NonMetalAccelFix v1.0.14)"
+   },
+   "USB-Map-Tahoe.kext": {
+    "files": {
+     "Contents/Info.plist": "e5dc7079b11b531f14ea36491eba71148dd52c4d042ac7626611db8bf93f5166"
+    },
+    "kind": "oclp-generated",
+    "source": "generated by OCLP efi_builder (pinned fd83bda09 / 3.0.0-rc.5) for MacBookPro8,2; codeless (no executable)"
+   },
+   "USB-Map.kext": {
+    "files": {
+     "Contents/Info.plist": "5258306a865dbf57406e1fd695a913294456ddf63fe223bec0b022552f8b02d3"
+    },
+    "kind": "oclp-generated",
+    "source": "generated by OCLP efi_builder (pinned fd83bda09 / 3.0.0-rc.5) for MacBookPro8,2; codeless (no executable)"
+   }
+  },
+  "prespecialization_extra": [
+   "nonmetal"
+  ],
+  "gpu_modes": {
+   "default": "dgpu",
+   "question": "Which GPU should MacBookPro8,2 use exclusively?  (dynamic muxing is disabled)",
+   "choices": [
+    {
+     "id": "dgpu",
+     "label": "Dedicated GPU \u2014 AMD Radeon HD 6490M (proven scanout via GMUX; locked to dGPU on AC & Battery)"
+    },
+    {
+     "id": "igpu",
+     "label": "Integrated GPU \u2014 Intel HD Graphics 3000 (verified Dual-Link LVDS + deferred GMUX demux; internal display)"
+    }
+   ]
+  }
+ }
+}

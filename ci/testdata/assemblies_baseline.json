@@ -1302,6 +1302,295 @@
       "plan_digest": "1105b3f1123f7b2f07436ddfbf50d8ea88b338d272d96efd67744f39b1a35055"
     },
     {
+      "name": "mbp82-26B131",
+      "target": "mbp82",
+      "patch_set": "mbp82-26B131",
+      "golden_build": "26B131",
+      "donor_build": "25G342",
+      "size_bytes": 85899345920,
+      "required_rows": [
+        "bk_touch_stub",
+        "codeid_carrier",
+        "corespotlight_compat_shim",
+        "corewifi_compat",
+        "darwin27_kernel",
+        "display_install_helper",
+        "display_state_shim",
+        "efi_record",
+        "fl",
+        "golden_gate_userspace",
+        "hao_app",
+        "hao_runtime",
+        "intel_commpage_abi",
+        "io80211_compat",
+        "kdk",
+        "kernel_repair_binding",
+        "kernel_repair_efi",
+        "nonmetal_accel_fix",
+        "nonmetal_hello_fix",
+        "nonmetal_quartzcore",
+        "nonmetal_skylight",
+        "ocbinarydata_hfsplus",
+        "oclp_hardware_mbp82",
+        "oclp_source",
+        "opencore_release",
+        "tahoe_boot_donors",
+        "tahoe_driverkit_donors",
+        "tahoe_extensions_donors",
+        "tahoe_kc_builder",
+        "tahoe_kmutil",
+        "tahoe_native_donors",
+        "tahoe_recovery_donors",
+        "virtualsmc_release",
+        "volgroup",
+        "wifip2p_compat",
+        "windowserver_filter_shim"
+      ],
+      "steps": [
+        {
+          "name": "darwin27-kernel",
+          "stage": "oclp-hook",
+          "inputs": [
+            "darwin27_kernel",
+            "tahoe_kc_builder",
+            "tahoe_kmutil"
+          ]
+        },
+        {
+          "name": "golden-gate-userspace",
+          "stage": "oclp-hook",
+          "inputs": [
+            "codeid_carrier",
+            "corewifi_compat",
+            "display_install_helper",
+            "display_state_shim",
+            "golden_gate_userspace",
+            "hao_runtime"
+          ]
+        },
+        {
+          "name": "golden-gate-wifi-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "io80211_compat",
+            "wifip2p_compat"
+          ]
+        },
+        {
+          "name": "oclp-wireless-modern",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "oclp-audio-modern",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "hao-runtime",
+          "stage": "oclp-hook",
+          "inputs": [
+            "hao_runtime"
+          ]
+        },
+        {
+          "name": "golden-gate-dyld-internal",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-launchd-warm",
+          "stage": "oclp-hook"
+        },
+        {
+          "name": "golden-gate-windowserver-filter",
+          "stage": "oclp-hook",
+          "inputs": [
+            "windowserver_filter_shim"
+          ]
+        },
+        {
+          "name": "golden-gate-bk-touch-stub",
+          "stage": "oclp-hook",
+          "inputs": [
+            "bk_touch_stub"
+          ]
+        },
+        {
+          "name": "golden-gate-nonmetal-quartzcore",
+          "stage": "oclp-hook",
+          "inputs": [
+            "nonmetal_hello_fix",
+            "nonmetal_quartzcore"
+          ]
+        },
+        {
+          "name": "golden-gate-nonmetal-skylight",
+          "stage": "oclp-hook",
+          "inputs": [
+            "nonmetal_skylight"
+          ]
+        },
+        {
+          "name": "golden-gate-corespotlight-compat",
+          "stage": "oclp-hook",
+          "inputs": [
+            "corespotlight_compat_shim"
+          ]
+        },
+        {
+          "name": "golden-gate-control-center-guards",
+          "stage": "oclp-hook",
+          "inputs": [
+            "golden_gate_userspace"
+          ]
+        },
+        {
+          "name": "golden-gate-native-identities",
+          "stage": "oclp-hook",
+          "inputs": [
+            "golden_gate_userspace"
+          ]
+        },
+        {
+          "name": "hao-opencore",
+          "stage": "post",
+          "inputs": [
+            "hao_runtime",
+            "intel_commpage_abi",
+            "kernel_repair_binding",
+            "kernel_repair_efi"
+          ]
+        },
+        {
+          "name": "opencore-mbp82",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-nonmetal-accel-fix",
+          "stage": "post",
+          "inputs": [
+            "nonmetal_accel_fix"
+          ]
+        },
+        {
+          "name": "golden-gate-update-policy",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-deep-sleep-off",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-nonmetal-menubar",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-unsupported-daemons",
+          "stage": "post"
+        },
+        {
+          "name": "golden-gate-fat-kext-mount",
+          "stage": "post"
+        },
+        {
+          "name": "hao-command",
+          "stage": "post",
+          "inputs": [
+            "hao_app"
+          ]
+        }
+      ],
+      "schema3_writes": [
+        "EFI/OC/Kexts/Bluetooth-Spoof.kext/Contents/Info.plist",
+        "EFI/OC/Kexts/HaoExec.kext",
+        "EFI/OC/Kexts/IntelCommpage.kext",
+        "EFI/OC/Kexts/NonMetalAccelFix.kext",
+        "EFI/OC/config.plist",
+        "Library/LaunchDaemons/local.hao.deep-sleep-off.plist",
+        "Library/Preferences/FeatureFlags/Domain/DiskArbitration.plist",
+        "Library/Preferences/FeatureFlags/Domain/FSKit.plist",
+        "Library/Preferences/FeatureFlags/Domain/MenuBar.plist",
+        "Library/Preferences/SystemConfiguration/com.apple.DiskArbitration.diskarbitrationd.plist",
+        "Library/Preferences/com.apple.SoftwareUpdate.plist",
+        "Library/Preferences/com.apple.universalaccess.plist",
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc",
+        "Preboot/GROUP/boot/System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+        "System/Library/CoreServices/golden-gate-control-center-guards.json",
+        "System/Library/CoreServices/golden-gate-native-identities.json",
+        "System/Library/CoreServices/golden-gate-userspace.json",
+        "System/Library/Extensions/AppleHDA.kext",
+        "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+        "System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+        "System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCor2",
+        "System/Library/Frameworks/QuartzCore.framework/Versions/A/QuartzCore",
+        "System/Library/Frameworks/QuartzCore.framework/Versions/A/libNonMetalHelloFix.dylib",
+        "System/Library/KernelCollections/BootKernelExtensions.kc.elides",
+        "System/Library/Kernels/kernel",
+        "System/Library/LaunchAgents/com.apple.hybridsearchd.plist",
+        "System/Library/LaunchDaemons/com.apple.familycontrols.plist",
+        "System/Library/LaunchDaemons/com.apple.kernelmanager_helper.plist",
+        "System/Library/LaunchDaemons/com.apple.mbsystemadministration.plist",
+        "System/Library/LaunchDaemons/hao.aot.plist",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFi",
+        "System/Library/PrivateFrameworks/CoreWiFi.framework/Versions/A/CoreWiFiTahoe.dylib",
+        "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211",
+        "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211OCLP.dylib",
+        "System/Library/PrivateFrameworks/IO80211.framework/Versions/A/IO80211Old.dylib",
+        "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLght2",
+        "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLight",
+        "System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/SkyLightOriginal",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/LibSystemShim.dylib",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeer",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOCLP.dylib",
+        "System/Library/PrivateFrameworks/WiFiPeerToPeer.framework/Versions/A/WiFiPeerToPeerOld.dylib",
+        "System/Library/xpc/launchd.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/boot/System/Library/CoreServices/SystemVersion.plist",
+        "System/Volumes/Preboot/\u003cvolume group UUID\u003e/cryptex1/current/SystemVersion.plist",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.01",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.02",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.03",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.04",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.05",
+        "System/Volumes/Preboot/Cryptexes/OS/System/Library/dyld/dyld_shared_cache_x86_64.06",
+        "System/Volumes/Preboot/Cryptexes/Rosetta/System/Library/dyld",
+        "private/var/db/com.apple.xpc.launchd/disabled.plist",
+        "private/var/db/hao/deltas",
+        "private/var/log/hao",
+        "private/var/root/Library/Preferences/com.apple.universalaccess.plist",
+        "private/var/setup/Library/Preferences/com.apple.universalaccess.plist",
+        "usr/lib/corespotlight_compat.dylib",
+        "usr/lib/dss_shim.dylib",
+        "usr/lib/dyld",
+        "usr/lib/hao/aot",
+        "usr/lib/hao/aot-list",
+        "usr/lib/hao/async-contract.json",
+        "usr/lib/hao/if",
+        "usr/lib/hao/install.json",
+        "usr/lib/hao/libhao.dylib",
+        "usr/lib/hao/libhao_async_contract.dylib",
+        "usr/lib/hao/libhao_identity.dylib",
+        "usr/lib/hao/libhao_swift_compat.dylib",
+        "usr/lib/hao/native-identities",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/Info.plist",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/MacOS/ControlCenter",
+        "usr/lib/hao/originals/System/Library/CoreServices/ControlCenter.app/Contents/_CodeSignature/CodeResources",
+        "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/corespotlightd",
+        "usr/lib/hao/originals/System/Library/Frameworks/CoreServices.framework/Versions/A/Frameworks/Metadata.framework/Versions/A/Support/managedcorespotlightd",
+        "usr/lib/hao/originals/System/Library/PrivateFrameworks/SkyLight.framework/Versions/A/Resources/WindowServer",
+        "usr/lib/hao/stub-identities",
+        "usr/lib/hao/trusted-cdhashes",
+        "usr/lib/libbk_touch_stub.dylib",
+        "usr/lib/windowserver_filter.dylib",
+        "usr/libexec/hao",
+        "usr/libexec/wifip2pd",
+        "usr/local/bin",
+        "usr/local/bin/hao"
+      ],
+      "plan_digest": "f0d6c658602b591edd33c40d9c08b3bf5373b689bae8b1d7df5d81b0cba7a530"
+    },
+    {
       "name": "mbp92-26B131-beta-v0.0.1",
       "target": "mbp92",
       "patch_set": "beta-v0.0.1",
